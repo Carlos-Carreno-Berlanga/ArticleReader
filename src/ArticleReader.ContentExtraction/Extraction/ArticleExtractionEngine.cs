@@ -1,4 +1,5 @@
 using ArticleReader.Application.Articles;
+using AngleSharp.Html.Parser;
 using Microsoft.Extensions.Logging;
 
 namespace ArticleReader.ContentExtraction.Extraction;
@@ -17,6 +18,7 @@ public sealed class ArticleExtractionEngine(
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
             return Failure("The submitted URL is invalid.");
 
+        var warnings = new List<string>();
         ArticleFetchResult page;
         try
         {
@@ -29,20 +31,66 @@ public sealed class ArticleExtractionEngine(
         catch (ArticleUnavailableException exception)
         {
             logger.LogWarning("Article retrieval was unavailable for {SourceDomain}: {FailureType}", uri.Host, exception.GetType().Name);
-            return Failure(exception.Message, true);
+            if (exception.IsAccessDenied)
+            {
+                var publisherFeedResult = await TryPublisherRootFeedFallbackAsync(uri, warnings, cancellationToken);
+                if (publisherFeedResult is not null)
+                {
+                    logger.LogInformation("Publisher-declared feed fallback succeeded after article access was denied for {SourceDomain}", uri.Host);
+                    return publisherFeedResult with { Warnings = warnings.Concat(publisherFeedResult.Warnings).Distinct().ToArray() };
+                }
+            }
+
+            return Failure(exception.Message, true, warnings);
         }
         catch (Exception exception)
         {
-            logger.LogWarning(exception, "Unable to fetch article from source {SourceDomain}", uri.Host);
-            return Failure("The page could not be retrieved. Check the URL and try again.");
+            logger.LogWarning(exception, "Direct article retrieval failed for {SourceDomain}; trying configured browser retrieval", uri.Host);
+            if (_renderedFetcher is null)
+                return Failure("The page could not be retrieved. Check the URL and try again.");
+
+            try
+            {
+                page = await _renderedFetcher.FetchRenderedAsync(uri, cancellationToken);
+                var renderedResult = TryExtract(page, warnings, out var renderedContentFound);
+                if (renderedResult is not null)
+                {
+                    logger.LogInformation("Browser retrieval fallback succeeded for {SourceDomain} using {ExtractionMethod}", page.FinalUri.Host, renderedResult.ExtractionMethod);
+                    return renderedResult with { Warnings = warnings.Concat(renderedResult.Warnings).Distinct().ToArray() };
+                }
+
+                logger.LogWarning("Browser retrieval fallback returned no complete article for {SourceDomain}; found text: {FoundText}", uri.Host, renderedContentFound);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (ArticleUnavailableException denied)
+            {
+                logger.LogWarning("Browser retrieval fallback was unavailable for {SourceDomain}: {FailureType}", uri.Host, denied.GetType().Name);
+                return Failure(denied.Message, true, warnings);
+            }
+            catch (Exception renderedException)
+            {
+                logger.LogWarning(renderedException, "Browser retrieval fallback failed for {SourceDomain}", uri.Host);
+            }
+
+            return Failure("The page could not be retrieved by the available methods. Check the URL and try again.", false, warnings);
         }
 
-        var warnings = new List<string>();
         var result = TryExtract(page, warnings, out var foundContent);
         if (result is not null)
         {
             logger.LogInformation("Article extraction succeeded for {SourceDomain} using {ExtractionMethod}; {WordCount} words, {WarningCount} warnings", page.FinalUri.Host, result.ExtractionMethod, HtmlContent.WordCount(result.MainContent ?? string.Empty), result.Warnings.Count);
             return result;
+        }
+
+        var feedResult = await TryPublisherFeedFallbackAsync(page, uri, warnings, cancellationToken);
+        foundContent |= feedResult.FoundContent;
+        if (feedResult.Result is not null)
+        {
+            logger.LogInformation("Publisher-declared feed fallback succeeded for {SourceDomain}; {WordCount} words", uri.Host, HtmlContent.WordCount(feedResult.Result.MainContent ?? string.Empty));
+            return feedResult.Result with { Warnings = warnings.Concat(feedResult.Result.Warnings).Distinct().ToArray() };
         }
 
         if (_renderedFetcher is not null)
@@ -69,6 +117,109 @@ public sealed class ArticleExtractionEngine(
         logger.LogWarning("Article extraction found no usable content for {SourceDomain}; found text: {FoundText}, warning count: {WarningCount}, content type: {ContentType}", uri.Host, foundContent, warnings.Count, page.ContentType);
         return Failure(message, false, warnings);
     }
+
+    private async Task<(ArticleExtractionResult? Result, bool FoundContent)> TryPublisherFeedFallbackAsync(
+        ArticleFetchResult page,
+        Uri articleUri,
+        List<string> warnings,
+        CancellationToken cancellationToken)
+    {
+        if (!page.ContentType.Contains("html", StringComparison.OrdinalIgnoreCase))
+            return (null, false);
+
+        var document = new HtmlParser().ParseDocument(page.Body);
+        var feedUris = document.QuerySelectorAll("link[rel~='alternate'][href][type]")
+            .Where(link =>
+            {
+                var type = link.GetAttribute("type") ?? string.Empty;
+                return type.Contains("rss", StringComparison.OrdinalIgnoreCase)
+                    || type.Contains("atom", StringComparison.OrdinalIgnoreCase);
+            })
+            .Select(link => Uri.TryCreate(page.FinalUri, link.GetAttribute("href"), out var feedUri) ? feedUri : null)
+            .Where(feedUri => feedUri is not null
+                && feedUri.Scheme is "http" or "https"
+                && (IsPublisherHost(page.FinalUri.Host, feedUri.Host)
+                    || IsPublisherHost(articleUri.Host, feedUri.Host)))
+            .Cast<Uri>()
+            .DistinctBy(feedUri => feedUri.AbsoluteUri, StringComparer.OrdinalIgnoreCase)
+            .Take(3)
+            .ToArray();
+
+        if (feedUris.Length == 0)
+            return (null, false);
+
+        var rssProvider = _providers.OfType<RssArticleExtractor>().FirstOrDefault() ?? new RssArticleExtractor();
+        var foundContent = false;
+        foreach (var feedUri in feedUris)
+        {
+            try
+            {
+                var feed = await fetcher.FetchAsync(feedUri, cancellationToken);
+                if (!rssProvider.CanHandle(feed.ContentType, feed.Body))
+                    continue;
+
+                var candidate = rssProvider.Extract(feed.Body, feed.FinalUri, articleUri);
+                if (candidate is null)
+                    continue;
+                foundContent |= !string.IsNullOrWhiteSpace(candidate.MainContent);
+                if (!candidate.Success || string.IsNullOrWhiteSpace(candidate.MainContent))
+                    continue;
+
+                var wordCount = HtmlContent.WordCount(candidate.MainContent);
+                if (candidate.MainContent.Length < 160 || wordCount < 25)
+                {
+                    warnings.Add($"The publisher feed contained only a short summary ({wordCount} words).");
+                    continue;
+                }
+
+                return (candidate, foundContent);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (ArticleUnavailableException exception)
+            {
+                warnings.Add($"A publisher-declared feed was unavailable: {exception.Message}");
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(exception, "Publisher-declared feed could not be fetched from {FeedDomain}", feedUri.Host);
+                warnings.Add("A publisher-declared feed could not be retrieved.");
+            }
+        }
+
+        return (null, foundContent);
+    }
+
+    private async Task<ArticleExtractionResult?> TryPublisherRootFeedFallbackAsync(
+        Uri articleUri,
+        List<string> warnings,
+        CancellationToken cancellationToken)
+    {
+        var rootUri = new UriBuilder(articleUri.Scheme, articleUri.Host, articleUri.Port, "/").Uri;
+        try
+        {
+            var homepage = await fetcher.FetchAsync(rootUri, cancellationToken);
+            var fallback = await TryPublisherFeedFallbackAsync(homepage, articleUri, warnings, cancellationToken);
+            return fallback.Result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogInformation("Publisher homepage feed discovery was unavailable for {SourceDomain}: {FailureType}", articleUri.Host, exception.GetType().Name);
+            warnings.Add("The publisher homepage could not be checked for a public RSS or Atom feed.");
+            return null;
+        }
+    }
+
+    private static bool IsPublisherHost(string articleHost, string feedHost) =>
+        articleHost.Equals(feedHost, StringComparison.OrdinalIgnoreCase)
+        || feedHost.EndsWith($".{articleHost}", StringComparison.OrdinalIgnoreCase)
+        || articleHost.EndsWith($".{feedHost}", StringComparison.OrdinalIgnoreCase);
 
     private ArticleExtractionResult? TryExtract(ArticleFetchResult page, List<string> warnings, out bool foundContent)
     {

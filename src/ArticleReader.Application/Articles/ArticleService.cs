@@ -123,6 +123,37 @@ public sealed class ArticleService(
         return article;
     }
 
+    public async Task<Article?> ImportContentAsync(Guid id, string content, string? title, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+            throw new ArgumentException("Paste the article text you want to save.", nameof(content));
+
+        var normalizedContent = content.Trim();
+        if (normalizedContent.Length > 1_000_000)
+            throw new ArgumentException("Article text cannot exceed 1,000,000 characters.", nameof(content));
+        if (title?.Length > 512)
+            throw new ArgumentException("Article title cannot exceed 512 characters.", nameof(title));
+
+        var article = await repository.GetByIdAsync(id, cancellationToken);
+        if (article is null) return null;
+
+        var attempt = article.BeginExtraction();
+        repository.AddExtractionAttempt(attempt);
+        article.CompleteExtraction(attempt, new ArticleExtractionData(
+            string.IsNullOrWhiteSpace(title) ? article.Title : title.Trim(),
+            article.Author,
+            article.Description,
+            article.PublishedAt,
+            normalizedContent,
+            article.FeaturedImageUrl,
+            "user-provided",
+            ["Text supplied by the user; Article Reader did not fetch or verify the source."]));
+
+        _logger.LogInformation("User-provided article text saved for {ArticleId} from {SourceDomain}; {CharacterCount} characters", article.Id, article.SourceDomain, normalizedContent.Length);
+        await SaveChangesAsync(article.Id, "save user-provided article text", cancellationToken);
+        return article;
+    }
+
     private void LogExtractionResult(Article article, ArticleExtractionResult result)
     {
         if (!result.Success || string.IsNullOrWhiteSpace(result.MainContent))

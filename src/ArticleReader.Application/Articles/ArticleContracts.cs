@@ -43,7 +43,10 @@ public interface IRenderedArticleFetcher
 
 public sealed record ArticleFetchResult(Uri FinalUri, string ContentType, string Body);
 
-public sealed class ArticleUnavailableException(string message) : Exception(message);
+public sealed class ArticleUnavailableException(string message, bool isAccessDenied = false) : Exception(message)
+{
+    public bool IsAccessDenied { get; } = isAccessDenied;
+}
 
 public sealed record ArticlePage(IReadOnlyList<Article> Items, int Page, int PageSize, int TotalCount);
 

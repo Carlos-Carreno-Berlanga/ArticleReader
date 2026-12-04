@@ -52,6 +52,22 @@ else if (article is not null)
                 <p>@(article.ExtractionError ?? "The source did not provide enough publicly accessible article text.")</p>
                 <p>Article Reader does not bypass sign-ins, subscriptions, or other access controls. You can still open the original source.</p>
             </div>
+
+            <section class="manual-import" aria-labelledby="manual-import-title">
+                <h2 id="manual-import-title">Save text you can access</h2>
+                <p>Paste text you can legitimately read and save. Article Reader won’t access the publisher or verify the text.</p>
+                <label for="manual-title">Article title <span>(optional)</span></label>
+                <input id="manual-title" @bind="manualTitle" maxlength="512" disabled="@isImporting" />
+                <label for="manual-content">Article text</label>
+                <textarea id="manual-content" @bind="manualContent" maxlength="1000000" rows="10" placeholder="Paste article text here…" disabled="@isImporting"></textarea>
+                @if (!string.IsNullOrWhiteSpace(importError))
+                {
+                    <div class="notice notice-error" role="alert">@importError</div>
+                }
+                <button class="button-primary" @onclick="ImportContentAsync" disabled="@(isImporting || string.IsNullOrWhiteSpace(manualContent))">
+                    @(isImporting ? "Saving text…" : "Save provided text")
+                </button>
+            </section>
         }
 
         @if (article.Warnings.Count > 0)
@@ -66,7 +82,11 @@ else if (article is not null)
     private ArticleModel? article;
     private bool isLoading = true;
     private bool isRetrying;
+    private bool isImporting;
     private string? error;
+    private string? importError;
+    private string manualTitle = string.Empty;
+    private string manualContent = string.Empty;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -86,5 +106,28 @@ else if (article is not null)
         try { article = await Articles.RetryAsync(Id); }
         catch (Exception) { error = "Retry failed. Please try again later."; }
         finally { isRetrying = false; }
+    }
+
+    private async Task ImportContentAsync()
+    {
+        if (string.IsNullOrWhiteSpace(manualContent)) return;
+        isImporting = true;
+        importError = null;
+        try
+        {
+            article = await Articles.ImportContentAsync(Id, manualTitle, manualContent);
+            manualContent = string.Empty;
+        }
+        catch (HttpRequestException exception)
+        {
+            importError = exception.StatusCode == System.Net.HttpStatusCode.BadRequest
+                ? "The text must be non-empty and no longer than 1,000,000 characters; the title can be up to 512 characters."
+                : "The text couldn’t be saved. Check that the API is running, then try again.";
+        }
+        catch (Exception)
+        {
+            importError = "The text couldn’t be saved right now. Please try again.";
+        }
+        finally { isImporting = false; }
     }
 }

@@ -4,12 +4,12 @@ Article Reader saves publicly accessible or otherwise authorized article content
 
 ## Requirements
 
-- .NET 10 SDK `10.0.115` or a newer patch in the same `10.0.1xx` feature band (see `global.json`)
+- .NET 10 SDK `10.0.204` or a newer patch in the same `10.0.2xx` feature band (see `global.json`)
 - Visual Studio with .NET 10 and Blazor WebAssembly support, or the .NET CLI
 - NuGet access for the first package restore
 - Aspire CLI 17 for running the AppHost outside Visual Studio; the AppHost uses Aspire 17 packages
 
-The SDK pin works around an MSBuild task-host regression in later .NET 10 SDK feature bands that can prevent Blazor WebAssembly asset generation (`ComputeWasmBuildAssets`, `MSB4216`). Install the .NET 10.0.1xx SDK component from Visual Studio Installer or install SDK `10.0.115` side by side. Keep the project's .NET runtime and NuGet package versions current; the pin selects the SDK build tools only.
+The SDK pin works around an MSBuild task-host regression reported with .NET 10 SDK `10.0.3xx` and later, which can prevent Blazor WebAssembly asset generation (`ComputeWasmBuildAssets`, `MSB4216`). Install the .NET 10.0.2xx SDK component from Visual Studio Installer or install SDK `10.0.204` side by side. Keep the project's .NET runtime and NuGet package versions current; the pin selects the SDK build tools only. Microsoft documents SDK `10.0.204` on the [official .NET 10 downloads page](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
 
 ## Run locally
 
@@ -30,6 +30,8 @@ In development, the API applies EF Core migrations at startup. SQLite uses `Data
 ## Troubleshooting article saves
 
 Watch the API console while submitting an article (in Visual Studio, check the API project's **Output** window). Structured logs report the source domain, HTTP status, redirects, fetch duration, extraction method and content size, persistence outcome, and a trace ID for each API request. They deliberately omit full article URLs, query strings, cookies, and article text. A saved article with an extraction warning usually means the source denied access or did not return enough public content; a persistence failure is logged with the article ID and exception details.
+
+If the publisher denies the server request but you can legitimately access and save the text, open the saved article and use **Save text you can access** to import it manually. The app stores it as user-provided text, does not contact the publisher during import, and marks that it did not verify the text. If the article is open in your browser, [the optional bookmarklet instructions](docs/browser-import.md) show how to copy its visible text into the import form without sending browser credentials.
 
 ## Database migrations
 
@@ -72,7 +74,7 @@ Other routes include `GET /api/articles/{id}`, `GET /api/articles/by-url?url=...
 
 - **Domain** owns article invariants, normalized URLs, extraction state, and extraction attempt history.
 - **Application** orchestrates submit, retry, browse, and delete use cases through repository and extractor interfaces.
-- **ContentExtraction** contains ordered JSON-LD, RSS, Open Graph, and generic HTML extraction providers using AngleSharp.
+- **ContentExtraction** contains ordered JSON-LD, RSS, Open Graph, Mozilla Readability, and generic HTML extraction providers using AngleSharp and SmartReader.
 - **Infrastructure** fetches remote pages with DNS/IP validation, manually checked redirects, time and size limits, and no forwarded cookies or credentials.
 - **Persistence** implements the repository and unit of work with explicit EF Core mappings and SQLite migrations.
 - **API** composes the services and exposes the HTTP endpoints.
@@ -83,7 +85,7 @@ The URL fetcher accepts only HTTP and HTTPS on standard ports, rejects loopback,
 
 ## Optional JavaScript rendering
 
-Playwright is excluded from normal builds. Enable it only when a source requires JavaScript rendering and its access is authorized:
+Playwright is excluded from normal builds. Enable it only when a source requires JavaScript rendering and its access is authorized. The renderer waits up to five seconds for substantial semantic article text rather than using a fixed short delay:
 
 ```powershell
 dotnet build ArticleReader.sln -p:EnablePlaywright=true

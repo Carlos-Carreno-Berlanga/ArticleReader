@@ -109,7 +109,21 @@ public sealed class PlaywrightArticleFetcher(
                 throw new HttpRequestException($"The site returned HTTP {response.Status}.");
 
             cancellationToken.ThrowIfCancellationRequested();
-            await page.WaitForTimeoutAsync(750);
+            try
+            {
+                await page.WaitForFunctionAsync(
+                    """() => { const root = document.querySelector('[itemprop="articleBody"], article, main, [role="main"]'); return !!root && (root.innerText || '').trim().length >= 500; }""",
+                    null,
+                    new PageWaitForFunctionOptions { Timeout = Math.Min(_options.TimeoutSeconds * 1000, 5000) });
+            }
+            catch (PlaywrightException)
+            {
+                // Some pages do not expose a semantic article node. Extract the current DOM
+                // after the bounded wait and let the normal providers decide if it is usable.
+                logger.LogDebug("No substantial semantic article node appeared before the render wait elapsed for {SourceDomain}", uri.Host);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
             var finalUri = Uri.TryCreate(page.Url, UriKind.Absolute, out var final) ? final : uri;
             var html = await page.ContentAsync();
             if (Encoding.UTF8.GetByteCount(html) > _options.MaximumResponseBytes)

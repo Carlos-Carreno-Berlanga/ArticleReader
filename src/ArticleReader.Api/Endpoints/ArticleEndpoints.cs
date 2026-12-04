@@ -14,6 +14,7 @@ public static class ArticleEndpoints
         group.MapGet("/{id:guid}", GetByIdAsync).WithName("GetArticleById");
         group.MapDelete("/{id:guid}", DeleteAsync).WithName("DeleteArticle");
         group.MapPost("/{id:guid}/extract", RetryAsync).WithName("RetryArticleExtraction");
+        group.MapPost("/{id:guid}/import", ImportContentAsync).WithName("ImportArticleContent").WithSummary("Save article text supplied by a user who can legitimately access it.");
         return endpoints;
     }
 
@@ -77,9 +78,23 @@ public static class ArticleEndpoints
             return Results.Conflict(new { error = exception.Message });
         }
     }
+
+    private static async Task<IResult> ImportContentAsync(Guid id, ImportArticleContentRequest request, ArticleService service, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var article = await service.ImportContentAsync(id, request.Content, request.Title, cancellationToken);
+            return article is null ? Results.NotFound() : Results.Ok(ArticleDto.From(article));
+        }
+        catch (ArgumentException exception)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["content"] = [exception.Message] });
+        }
+    }
 }
 
 public sealed record SubmitArticleRequest(string Url);
+public sealed record ImportArticleContentRequest(string Content, string? Title);
 public sealed record ArticlePageDto(IReadOnlyList<ArticleDto> Items, int Page, int PageSize, int TotalCount);
 public sealed record ArticleDto(
     Guid Id, string OriginalUrl, string NormalizedUrl, string Title, string? Author,

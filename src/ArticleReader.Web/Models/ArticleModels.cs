@@ -21,3 +21,5 @@ public sealed record ArticleModel(
 public sealed record ArticlePageModel(IReadOnlyList<ArticleModel> Items, int Page, int PageSize, int TotalCount);
 
 public sealed record SubmitArticleModel(string Url);
+
+public sealed record ImportArticleContentModel(string? Title, string Content);

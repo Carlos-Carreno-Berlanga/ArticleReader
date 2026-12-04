@@ -43,6 +43,14 @@ public sealed class ArticleApiClient(HttpClient httpClient)
             ?? throw new InvalidDataException("The API returned an empty article response.");
     }
 
+    public async Task<ArticleModel> ImportContentAsync(Guid id, string title, string content, CancellationToken cancellationToken = default)
+    {
+        using var response = await httpClient.PostAsJsonAsync($"api/articles/{id}/import", new ImportArticleContentModel(title, content), cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<ArticleModel>(cancellationToken)
+            ?? throw new InvalidDataException("The API returned an empty article response.");
+    }
+
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         if (response.IsSuccessStatusCode) return;

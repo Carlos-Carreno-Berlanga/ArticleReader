@@ -11,6 +11,7 @@ public static class DependencyInjection
         services.AddSingleton<IArticleExtractionProvider, JsonLdArticleExtractor>();
         services.AddSingleton<IArticleExtractionProvider, RssArticleExtractor>();
         services.AddSingleton<IArticleExtractionProvider, OpenGraphArticleExtractor>();
+        services.AddSingleton<IArticleExtractionProvider, ReadabilityArticleExtractor>();
         services.AddSingleton<IArticleExtractionProvider, GenericHtmlArticleExtractor>();
         services.AddScoped<IArticleExtractor, ArticleExtractionEngine>();
         return services;

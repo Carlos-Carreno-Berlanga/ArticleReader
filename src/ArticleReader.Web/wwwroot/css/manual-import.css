@@ -1,0 +1,58 @@
+.manual-import {
+    display: grid;
+    gap: 10px;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 21px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--paper);
+}
+
+.manual-import h2 {
+    margin: 0;
+    font: 700 16px 'Segoe UI', sans-serif;
+}
+
+.manual-import p {
+    margin: 0 0 4px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.manual-import label {
+    margin-top: 5px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.manual-import label span {
+    color: var(--muted);
+    font-weight: 400;
+}
+
+.manual-import input,
+.manual-import textarea {
+    width: 100%;
+    border: 1px solid #dddcd5;
+    border-radius: 6px;
+    padding: 11px 12px;
+    color: var(--ink);
+    background: white;
+    font: 13px/1.6 'Segoe UI', sans-serif;
+}
+
+.manual-import textarea {
+    resize: vertical;
+    min-height: 180px;
+}
+
+.manual-import .button-primary {
+    justify-self: start;
+    margin-top: 4px;
+}
+
+.manual-import .notice {
+    margin-top: 0;
+}
