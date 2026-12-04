@@ -85,6 +85,12 @@ The URL fetcher accepts only HTTP and HTTPS on standard ports, rejects loopback,
 
 ## Optional JavaScript rendering
 
+## Article content storage
+
+Article bodies continue to use the `ExtractedContent` column and API field. The `ContentFormat` field marks content as `SanitizedHtml` or `PlainText`. New HTML extraction stores a strict sanitized fragment containing supported headings, paragraphs, links, lists, and quotations; user supplied text remains plain text. The database migration adds `ContentFormat` with a `PlainText` default, so existing saved articles need no rewrite and remain readable. The reader styles sanitized fragments with its own stylesheet. Links are resolved against the source URL and restricted to HTTP or HTTPS.
+
+Extraction still uses the existing public page retrieval and access checks. It does not authenticate, bypass subscriptions, or fetch restricted article text.
+
 Playwright is excluded from normal builds. Enable it only when a source requires JavaScript rendering and its access is authorized. The renderer waits up to five seconds for substantial semantic article text rather than using a fixed short delay:
 
 ```powershell

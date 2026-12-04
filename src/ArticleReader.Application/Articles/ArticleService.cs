@@ -213,6 +213,7 @@ public sealed class ArticleService(
             result.MainContent,
             result.FeaturedImageUrl,
             result.ExtractionMethod ?? "unknown",
-            result.Warnings));
+            result.Warnings,
+            result.ContentFormat));
     }
 }

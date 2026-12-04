@@ -25,6 +25,7 @@ public sealed class Article
     public string? Description { get; private set; }
     public DateTimeOffset? PublishedAt { get; private set; }
     public string? ExtractedContent { get; private set; }
+    public string ContentFormat { get; private set; } = "PlainText";
     public string? FeaturedImageUrl { get; private set; }
     public string SourceDomain { get; private set; } = string.Empty;
     public ExtractionStatus ExtractionStatus { get; private set; }
@@ -61,6 +62,7 @@ public sealed class Article
         Description = Normalize(data.Description);
         PublishedAt = data.PublishedAt;
         ExtractedContent = data.MainContent.Trim();
+        ContentFormat = data.ContentFormat;
         FeaturedImageUrl = Normalize(data.FeaturedImageUrl);
         ExtractionError = null;
         ExtractionStatus = ExtractionStatus.Succeeded;
@@ -100,4 +102,5 @@ public sealed record ArticleExtractionData(
     string MainContent,
     string? FeaturedImageUrl,
     string ExtractionMethod,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    string ContentFormat = "PlainText");

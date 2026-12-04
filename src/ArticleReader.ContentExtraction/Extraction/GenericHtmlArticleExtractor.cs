@@ -13,9 +13,9 @@ public sealed class GenericHtmlArticleExtractor : IArticleExtractionProvider
     public ArticleExtractionResult? Extract(string body, Uri sourceUri)
     {
         var document = new HtmlParser().ParseDocument(body);
-        var content = HtmlContent.Extract(body);
+        var content = HtmlContent.ExtractMarkup(body, sourceUri);
         return new ArticleExtractionResult(
-            !string.IsNullOrWhiteSpace(content),
+            !string.IsNullOrWhiteSpace(HtmlContent.Extract(body)),
             document.QuerySelector("h1")?.TextContent.Trim() ?? document.Title,
             HtmlContent.Meta(document, "author") ?? document.QuerySelector("[rel='author']")?.TextContent.Trim(),
             HtmlContent.Meta(document, "description"),
@@ -25,6 +25,8 @@ public sealed class GenericHtmlArticleExtractor : IArticleExtractionProvider
             sourceUri.Host,
             Name,
             [],
-            string.IsNullOrWhiteSpace(content) ? "No article body could be identified in the page." : null);
+            string.IsNullOrWhiteSpace(content) ? "No article body could be identified in the page." : null,
+            false,
+            "SanitizedHtml");
     }
 }

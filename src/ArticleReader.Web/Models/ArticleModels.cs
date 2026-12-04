@@ -9,6 +9,7 @@ public sealed record ArticleModel(
     string? Description,
     DateTimeOffset? PublishedAt,
     string? ExtractedContent,
+    string ContentFormat,
     string? FeaturedImageUrl,
     string SourceDomain,
     string ExtractionStatus,

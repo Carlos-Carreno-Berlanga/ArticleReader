@@ -32,6 +32,7 @@ public sealed class ArticlePersistenceTests
             article.Title.Should().Be("Title");
             article.ExtractionAttempts.Should().ContainSingle();
             article.ExtractionStatus.Should().Be(ExtractionStatus.Succeeded);
+            article.ContentFormat.Should().Be("PlainText");
 
             db.Articles.Add(Article.Create("https://example.com/story#different-fragment"));
             var action = () => db.SaveChangesAsync();

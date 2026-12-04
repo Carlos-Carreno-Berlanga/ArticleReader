@@ -27,9 +27,12 @@ public sealed class ArticleExtractionTests
 
         result.Should().NotBeNull();
         result!.Success.Should().BeTrue();
+        result.ContentFormat.Should().Be("SanitizedHtml");
         result.Author.Should().Be("Sam Writer");
         result.MainContent.Should().Contain("publicly available information");
         result.MainContent.Should().NotContain("Navigation should be removed");
+        result.MainContent.Should().Contain("<h2>").And.Contain("<ol>").And.Contain("<blockquote>");
+        result.MainContent.Should().Contain("href=\"https://news.example/reference\"");
     }
 
     [Fact]
@@ -73,6 +76,16 @@ public sealed class ArticleExtractionTests
         result!.Title.Should().Be("Feed article");
         result.Author.Should().Be("Feed Author");
         result.MainContent.Should().Contain("realistic stored fixture");
+    }
+
+    [Fact]
+    public void Sanitizer_removes_unsafe_markup_and_links()
+    {
+        var sanitized = ArticleMarkupSanitizer.Sanitize("<p onclick='x'>Safe <img src=x> text <a href='javascript:alert(1)'>unsafe link</a><a href='/ok'>ok</a></p><script>bad()</script>", Source);
+
+        sanitized.Should().Contain("Safe").And.Contain("unsafe link");
+        sanitized.Should().Contain("href=\"https://news.example/ok\"").And.Contain("target=\"_blank\"");
+        sanitized.Should().NotContain("onclick").And.NotContain("javascript:").And.NotContain("<img").And.NotContain("<script");
     }
 
     [Fact]

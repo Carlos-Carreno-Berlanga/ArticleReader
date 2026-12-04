@@ -23,10 +23,12 @@ public sealed class OpenGraphArticleExtractor : IArticleExtractionProvider
             HtmlContent.Meta(document, "author") ?? HtmlContent.Meta(document, "article:author", "article:author"),
             description,
             HtmlContent.ParseDate(HtmlContent.Meta(document, "article:published_time", "article:published_time")),
-            content,
+            HtmlContent.ExtractMarkup(body, sourceUri),
             ResolveImage(image, sourceUri),
             sourceUri.Host, Name, [],
-            string.IsNullOrWhiteSpace(content) ? "Open Graph metadata was present, but no article text was available." : null);
+            string.IsNullOrWhiteSpace(content) ? "Open Graph metadata was present, but no article text was available." : null,
+            false,
+            "SanitizedHtml");
     }
 
     private static string? ResolveImage(string? image, Uri sourceUri) =>

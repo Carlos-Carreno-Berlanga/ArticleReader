@@ -19,6 +19,7 @@ public sealed class ArticleServiceTests
         result.WasAlreadySaved.Should().BeFalse();
         result.Article.ExtractionStatus.Should().Be(ExtractionStatus.Succeeded);
         result.Article.ExtractedContent.Should().Be("A useful article body.");
+        result.Article.ContentFormat.Should().Be("PlainText");
         unitOfWork.SaveCount.Should().Be(1);
     }
 

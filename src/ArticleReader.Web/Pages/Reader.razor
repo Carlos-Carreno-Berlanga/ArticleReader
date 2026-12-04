@@ -39,9 +39,16 @@ else if (article is not null)
         @if (article.ExtractionStatus == "Succeeded" && !string.IsNullOrWhiteSpace(article.ExtractedContent))
         {
             <div class="reader-content">
-                @foreach (var paragraph in article.ExtractedContent.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
+                @if (article.ContentFormat == "SanitizedHtml")
                 {
-                    <p>@paragraph</p>
+                    @((MarkupString)article.ExtractedContent)
+                }
+                else
+                {
+                    @foreach (var paragraph in article.ExtractedContent.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        <p>@paragraph</p>
+                    }
                 }
             </div>
         }

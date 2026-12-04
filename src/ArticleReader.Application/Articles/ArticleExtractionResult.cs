@@ -12,4 +12,5 @@ public sealed record ArticleExtractionResult(
     string? ExtractionMethod,
     IReadOnlyList<string> Warnings,
     string? Error,
-    bool IsUnavailable = false);
+    bool IsUnavailable = false,
+    string ContentFormat = "PlainText");

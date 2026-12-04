@@ -117,7 +117,7 @@ public sealed record ArticlePageDto(IReadOnlyList<ArticleDto> Items, int Page, i
 public sealed record ArticleDomainDto(string Name, int ArticleCount);
 public sealed record ArticleDto(
     Guid Id, string OriginalUrl, string NormalizedUrl, string Title, string? Author,
-    string? Description, DateTimeOffset? PublishedAt, string? ExtractedContent,
+    string? Description, DateTimeOffset? PublishedAt, string? ExtractedContent, string ContentFormat,
     string? FeaturedImageUrl, string SourceDomain, string ExtractionStatus,
     string? ExtractionError, IReadOnlyList<string> Warnings, DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt, bool WasAlreadySaved = false)
@@ -127,7 +127,7 @@ public sealed record ArticleDto(
         var latest = article.ExtractionAttempts.OrderByDescending(attempt => attempt.StartedAt).FirstOrDefault();
         var warnings = latest?.Warnings?.Split('\n', StringSplitOptions.RemoveEmptyEntries) ?? [];
         return new ArticleDto(article.Id, article.OriginalUrl, article.NormalizedUrl, article.Title, article.Author,
-            article.Description, article.PublishedAt, article.ExtractedContent, article.FeaturedImageUrl,
+            article.Description, article.PublishedAt, article.ExtractedContent, article.ContentFormat, article.FeaturedImageUrl,
             article.SourceDomain, article.ExtractionStatus.ToString(), article.ExtractionError,
             warnings, article.CreatedAt, article.UpdatedAt, wasAlreadySaved);
     }

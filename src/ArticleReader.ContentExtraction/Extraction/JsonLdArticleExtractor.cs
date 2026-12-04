@@ -37,12 +37,14 @@ public sealed class JsonLdArticleExtractor : IArticleExtractionProvider
                     ReadPerson(article.Value, "author"),
                     ReadString(article.Value, "description"),
                     HtmlContent.ParseDate(ReadString(article.Value, "datePublished")),
-                    HtmlContent.Normalize(content),
+                    content.Contains('<') ? ArticleMarkupSanitizer.Sanitize(content, sourceUri) : HtmlContent.Normalize(content),
                     ResolveImage(ReadString(article.Value, "image"), sourceUri),
                     sourceUri.Host,
                     Name,
                     [],
-                    string.IsNullOrWhiteSpace(content) ? "JSON-LD article metadata did not include readable content." : null);
+                    string.IsNullOrWhiteSpace(content) ? "JSON-LD article metadata did not include readable content." : null,
+                    false,
+                    content.Contains('<') ? "SanitizedHtml" : "PlainText");
             }
             catch (JsonException)
             {

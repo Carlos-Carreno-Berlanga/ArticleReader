@@ -20,8 +20,8 @@ public sealed class ReadabilityArticleExtractor : IArticleExtractionProvider
     public ArticleExtractionResult? Extract(string body, Uri sourceUri)
     {
         var article = Reader.ParseArticle(sourceUri.AbsoluteUri, body);
-        var content = HtmlContent.Normalize(article.TextContent);
-        if (!article.IsReadable || string.IsNullOrWhiteSpace(content))
+        var content = ArticleMarkupSanitizer.Sanitize(article.Content, sourceUri);
+        if (!article.IsReadable || string.IsNullOrWhiteSpace(HtmlContent.Normalize(article.TextContent)))
             return null;
 
         DateTimeOffset? publishedAt = article.PublicationDate is { } date
@@ -42,6 +42,8 @@ public sealed class ReadabilityArticleExtractor : IArticleExtractionProvider
             sourceUri.Host,
             Name,
             [],
-            null);
+            null,
+            false,
+            "SanitizedHtml");
     }
 }

@@ -18,6 +18,7 @@ public sealed class ArticleConfiguration : IEntityTypeConfiguration<Article>
         builder.Property(article => article.Description).HasMaxLength(2000);
         builder.Property(article => article.PublishedAt).IsRequired(false);
         builder.Property(article => article.ExtractedContent).IsRequired(false);
+        builder.Property(article => article.ContentFormat).HasMaxLength(32).HasDefaultValue("PlainText").IsRequired();
         builder.Property(article => article.FeaturedImageUrl).HasMaxLength(2048);
         builder.Property(article => article.SourceDomain).HasMaxLength(253).IsRequired();
         builder.Property(article => article.ExtractionStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
