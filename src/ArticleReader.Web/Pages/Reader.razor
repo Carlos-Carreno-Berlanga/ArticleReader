@@ -1,0 +1,90 @@
+@page "/articles/{Id:guid}"
+@using ArticleReader.Web.Models
+@using ArticleReader.Web.Services
+@inject ArticleApiClient Articles
+
+<PageTitle>@(article?.Title ?? "Article") · Article Reader</PageTitle>
+
+<a class="back-link" href="library">← Back to library</a>
+
+@if (isLoading)
+{
+    <div class="empty-state"><span class="spinner spinner-dark" aria-hidden="true"></span><p>Opening your article…</p></div>
+}
+else if (!string.IsNullOrWhiteSpace(error))
+{
+    <div class="empty-state"><span class="empty-mark">?</span><h1>Article unavailable</h1><p>@error</p><a class="text-link" href="library">Return to your library →</a></div>
+}
+else if (article is not null)
+{
+    <article class="reader">
+        <header class="reader-header">
+            <p class="reader-source">@article.SourceDomain <span>·</span> @article.CreatedAt.ToLocalTime().ToString("MMMM d, yyyy")</p>
+            <h1>@article.Title</h1>
+            @if (!string.IsNullOrWhiteSpace(article.Description)) { <p class="reader-deck">@article.Description</p> }
+            <div class="reader-byline">
+                @if (!string.IsNullOrWhiteSpace(article.Author)) { <span>By @article.Author</span> }
+                @if (article.PublishedAt is not null) { <span>Published @article.PublishedAt.Value.ToLocalTime().ToString("MMMM d, yyyy")</span> }
+            </div>
+            <div class="reader-actions"><a class="text-link" href="@article.OriginalUrl" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open original source ↗</a>
+                @if (article.ExtractionStatus is "Failed" or "Unavailable") { <button class="button-secondary" @onclick="RetryAsync" disabled="@isRetrying">@(isRetrying ? "Retrying…" : "Retry extraction")</button> }
+            </div>
+        </header>
+
+        @if (!string.IsNullOrWhiteSpace(article.FeaturedImageUrl))
+        {
+            <img class="featured-image" src="@article.FeaturedImageUrl" alt="" referrerpolicy="no-referrer" />
+        }
+
+        @if (article.ExtractionStatus == "Succeeded" && !string.IsNullOrWhiteSpace(article.ExtractedContent))
+        {
+            <div class="reader-content">
+                @foreach (var paragraph in article.ExtractedContent.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
+                {
+                    <p>@paragraph</p>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="notice notice-warning reader-warning" role="status">
+                <div class="notice-title">The article text wasn’t available to save</div>
+                <p>@(article.ExtractionError ?? "The source did not provide enough publicly accessible article text.")</p>
+                <p>Article Reader does not bypass sign-ins, subscriptions, or other access controls. You can still open the original source.</p>
+            </div>
+        }
+
+        @if (article.Warnings.Count > 0)
+        {
+            <aside class="reader-warnings"><h2>Reading notes</h2><ul>@foreach (var warning in article.Warnings) { <li>@warning</li> }</ul></aside>
+        }
+    </article>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private ArticleModel? article;
+    private bool isLoading = true;
+    private bool isRetrying;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true;
+        try
+        {
+            article = await Articles.GetByIdAsync(Id);
+            if (article is null) error = "We couldn’t find that saved article.";
+        }
+        catch (Exception) { error = "The article couldn’t be loaded. Check that the API is running."; }
+        finally { isLoading = false; }
+    }
+
+    private async Task RetryAsync()
+    {
+        isRetrying = true;
+        try { article = await Articles.RetryAsync(Id); }
+        catch (Exception) { error = "Retry failed. Please try again later."; }
+        finally { isRetrying = false; }
+    }
+}

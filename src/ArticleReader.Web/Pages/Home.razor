@@ -1,0 +1,99 @@
+@page "/"
+@using System.ComponentModel.DataAnnotations
+@using ArticleReader.Web.Models
+@using ArticleReader.Web.Services
+@inject ArticleApiClient Articles
+
+<PageTitle>Save an article · Article Reader</PageTitle>
+
+<section class="hero">
+    <div class="hero-copy">
+        <p class="eyebrow">A quieter way to read</p>
+        <h1>Keep the articles<br />you want to finish.</h1>
+        <p class="hero-description">Save a link and we’ll make a clean reading copy from content that’s publicly accessible or otherwise authorized.</p>
+    </div>
+
+    <div class="submit-card">
+        <div class="card-heading">
+            <span class="step-number">01</span>
+            <div><h2>Save an article</h2><p>Paste the article address below.</p></div>
+        </div>
+        <EditForm Model="form" OnValidSubmit="SubmitAsync" class="url-form">
+            <DataAnnotationsValidator />
+            <label for="article-url">Article URL</label>
+            <div class="url-entry">
+                <InputText id="article-url" @bind-Value="form.Url" type="url" placeholder="https://example.com/story" autocomplete="url" disabled="@isSubmitting" />
+                <button class="button-primary" type="submit" disabled="@isSubmitting">
+                    @if (isSubmitting) { <span class="spinner" aria-hidden="true"></span><span>Saving…</span> }
+                    else { <span>Save article</span><span aria-hidden="true">↗</span> }
+                </button>
+            </div>
+            <ValidationMessage For="@(() => form.Url)" />
+        </EditForm>
+        <p class="privacy-note"><span aria-hidden="true">◈</span> We only save content the page makes available. No paywall or sign-in bypassing.</p>
+
+        @if (!string.IsNullOrWhiteSpace(error))
+        {
+            <div class="notice notice-error" role="alert">@error</div>
+        }
+        @if (savedArticle is not null)
+        {
+            <div class="notice @(savedArticle.ExtractionStatus == "Succeeded" ? "notice-success" : "notice-warning")" role="status">
+                <div class="notice-title">@(savedArticle.WasAlreadySaved ? "Already in your library" : savedArticle.ExtractionStatus == "Succeeded" ? "Ready to read" : "Link saved, but content wasn’t available")</div>
+                <p>@(savedArticle.ExtractionStatus == "Succeeded" ? savedArticle.Title : savedArticle.ExtractionError)</p>
+                @if (savedArticle.ExtractionStatus == "Succeeded")
+                {
+                    <a class="text-link" href="articles/@savedArticle.Id">Open reading view <span aria-hidden="true">→</span></a>
+                }
+                else
+                {
+                    <a class="text-link" href="articles/@savedArticle.Id">View saved link <span aria-hidden="true">→</span></a>
+                }
+            </div>
+        }
+    </div>
+</section>
+
+<section class="home-bottom">
+    <div><span class="small-icon">A</span><h2>Your reading shelf</h2><p>Everything you’ve saved, gathered in one place.</p></div>
+    <a class="button-secondary" href="library">Browse library <span aria-hidden="true">→</span></a>
+</section>
+
+@code {
+    private readonly UrlForm form = new();
+    private bool isSubmitting;
+    private string? error;
+    private ArticleModel? savedArticle;
+
+    private async Task SubmitAsync()
+    {
+        isSubmitting = true;
+        error = null;
+        savedArticle = null;
+        try
+        {
+            savedArticle = await Articles.SubmitAsync(form.Url.Trim());
+        }
+        catch (HttpRequestException exception)
+        {
+            error = exception.StatusCode == System.Net.HttpStatusCode.BadRequest
+                ? "Please enter a valid HTTP or HTTPS article link."
+                : "We couldn’t reach the Article Reader API. Check that the API is running, then try again.";
+        }
+        catch (Exception)
+        {
+            error = "The article couldn’t be saved right now. Please try again.";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private sealed class UrlForm
+    {
+        [Required(ErrorMessage = "Enter an article URL.")]
+        [Url(ErrorMessage = "Enter a complete link beginning with http:// or https://.")]
+        public string Url { get; set; } = string.Empty;
+    }
+}

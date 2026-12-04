@@ -1,0 +1,10 @@
+.vs/
+.dotnet-cli/
+**/bin/
+**/obj/
+*.user
+*.suo
+articlereader.db
+articlereader.db-shm
+articlereader.db-wal
+TestResults/

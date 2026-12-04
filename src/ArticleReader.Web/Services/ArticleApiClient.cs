@@ -1,0 +1,55 @@
+using System.Net;
+using System.Net.Http.Json;
+using ArticleReader.Web.Models;
+
+namespace ArticleReader.Web.Services;
+
+public sealed class ArticleApiClient(HttpClient httpClient)
+{
+    public async Task<ArticleModel> SubmitAsync(string url, CancellationToken cancellationToken = default)
+    {
+        using var response = await httpClient.PostAsJsonAsync("api/articles", new SubmitArticleModel(url), cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<ArticleModel>(cancellationToken)
+            ?? throw new InvalidDataException("The API returned an empty article response.");
+    }
+
+    public async Task<ArticlePageModel> GetPageAsync(int page, int pageSize, string? search, CancellationToken cancellationToken = default)
+    {
+        var uri = $"api/articles?page={page}&pageSize={pageSize}&search={Uri.EscapeDataString(search ?? string.Empty)}";
+        return await httpClient.GetFromJsonAsync<ArticlePageModel>(uri, cancellationToken)
+            ?? throw new InvalidDataException("The API returned an empty article list.");
+    }
+
+    public async Task<ArticleModel?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        using var response = await httpClient.GetAsync($"api/articles/{id}", cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        await EnsureSuccessAsync(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<ArticleModel>(cancellationToken);
+    }
+
+    public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        using var response = await httpClient.DeleteAsync($"api/articles/{id}", cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+    }
+
+    public async Task<ArticleModel> RetryAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        using var response = await httpClient.PostAsync($"api/articles/{id}/extract", content: null, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<ArticleModel>(cancellationToken)
+            ?? throw new InvalidDataException("The API returned an empty article response.");
+    }
+
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.IsSuccessStatusCode) return;
+        var detail = await response.Content.ReadAsStringAsync(cancellationToken);
+        throw new HttpRequestException(
+            string.IsNullOrWhiteSpace(detail) ? $"The API returned HTTP {(int)response.StatusCode}." : detail,
+            null,
+            response.StatusCode);
+    }
+}

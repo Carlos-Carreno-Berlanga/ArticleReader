@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ArticleReader.Api/ArticleReader.Api.csproj" />
+    <Project Path="src/ArticleReader.AppHost/ArticleReader.AppHost.csproj" />
+    <Project Path="src/ArticleReader.Application/ArticleReader.Application.csproj" />
+    <Project Path="src/ArticleReader.ContentExtraction/ArticleReader.ContentExtraction.csproj" />
+    <Project Path="src/ArticleReader.Domain/ArticleReader.Domain.csproj" />
+    <Project Path="src/ArticleReader.Infrastructure/ArticleReader.Infrastructure.csproj" />
+    <Project Path="src/ArticleReader.Persistence/ArticleReader.Persistence.csproj" />
+    <Project Path="src/ArticleReader.Web/ArticleReader.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ArticleReader.Api.IntegrationTests/ArticleReader.Api.IntegrationTests.csproj" />
+    <Project Path="tests/ArticleReader.Application.Tests/ArticleReader.Application.Tests.csproj" />
+    <Project Path="tests/ArticleReader.ContentExtraction.Tests/ArticleReader.ContentExtraction.Tests.csproj" />
+    <Project Path="tests/ArticleReader.Domain.Tests/ArticleReader.Domain.Tests.csproj" />
+    <Project Path="tests/ArticleReader.Persistence.Tests/ArticleReader.Persistence.Tests.csproj" />
+  </Folder>
+</Solution>

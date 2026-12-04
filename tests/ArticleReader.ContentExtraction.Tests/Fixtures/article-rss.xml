@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0"><channel><title>Example Feed</title><item><title>Feed article</title><creator>Feed Author</creator><pubDate>Sat, 01 Feb 2025 10:00:00 GMT</pubDate><description><![CDATA[<p>This feed item includes enough readable article content to verify RSS extraction through a realistic stored fixture, with useful details for a reader to understand the topic fully.</p><p>A second paragraph adds context and confirms that HTML markup in feed content is converted to readable text.</p>]]></description></item></channel></rss>
