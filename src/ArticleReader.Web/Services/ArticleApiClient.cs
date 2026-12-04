@@ -21,6 +21,17 @@ public sealed class ArticleApiClient(HttpClient httpClient)
             ?? throw new InvalidDataException("The API returned an empty article list.");
     }
 
+    public async Task<IReadOnlyList<ArticleDomainModel>> GetDomainsAsync(CancellationToken cancellationToken = default) =>
+        await httpClient.GetFromJsonAsync<ArticleDomainModel[]>("api/articles/domains", cancellationToken)
+        ?? throw new InvalidDataException("The API returned an empty domain list.");
+
+    public async Task<ArticlePageModel> GetPageByDomainAsync(string domain, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var uri = $"api/articles/domains/{Uri.EscapeDataString(domain)}?page={page}&pageSize={pageSize}";
+        return await httpClient.GetFromJsonAsync<ArticlePageModel>(uri, cancellationToken)
+            ?? throw new InvalidDataException("The API returned an empty article list.");
+    }
+
     public async Task<ArticleModel?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         using var response = await httpClient.GetAsync($"api/articles/{id}", cancellationToken);

@@ -107,6 +107,11 @@ public sealed class ArticleServiceTests
         public Task<IReadOnlyList<Article>> GetPageAsync(int page, int pageSize, string? search, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<Article>>(Items.Where(Matches(search)).OrderByDescending(a => a.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToArray());
         public Task<int> CountAsync(string? search, CancellationToken cancellationToken) => Task.FromResult(Items.Count(Matches(search)));
+        public Task<IReadOnlyList<ArticleDomain>> GetDomainsAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<ArticleDomain>>(Items.GroupBy(article => article.SourceDomain).Select(group => new ArticleDomain(group.Key, group.Count())).OrderBy(domain => domain.Name).ToArray());
+        public Task<IReadOnlyList<Article>> GetPageByDomainAsync(string domain, int page, int pageSize, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Article>>(Items.Where(article => article.SourceDomain == domain).OrderByDescending(article => article.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToArray());
+        public Task<int> CountByDomainAsync(string domain, CancellationToken cancellationToken) => Task.FromResult(Items.Count(article => article.SourceDomain == domain));
         public Task AddAsync(Article article, CancellationToken cancellationToken) { Items.Add(article); return Task.CompletedTask; }
         public void AddExtractionAttempt(ExtractionAttempt attempt) { }
         public void Remove(Article article) => Items.Remove(article);

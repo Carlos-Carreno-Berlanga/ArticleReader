@@ -8,6 +8,9 @@ public interface IArticleRepository
     Task<Article?> GetByNormalizedUrlAsync(string normalizedUrl, CancellationToken cancellationToken);
     Task<IReadOnlyList<Article>> GetPageAsync(int page, int pageSize, string? search, CancellationToken cancellationToken);
     Task<int> CountAsync(string? search, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ArticleDomain>> GetDomainsAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<Article>> GetPageByDomainAsync(string domain, int page, int pageSize, CancellationToken cancellationToken);
+    Task<int> CountByDomainAsync(string domain, CancellationToken cancellationToken);
     Task AddAsync(Article article, CancellationToken cancellationToken);
     void AddExtractionAttempt(ExtractionAttempt attempt);
     void Remove(Article article);
@@ -49,5 +52,6 @@ public sealed class ArticleUnavailableException(string message, bool isAccessDen
 }
 
 public sealed record ArticlePage(IReadOnlyList<Article> Items, int Page, int PageSize, int TotalCount);
+public sealed record ArticleDomain(string Name, int ArticleCount);
 
 public sealed record SubmitArticleResult(Article Article, bool WasAlreadySaved);

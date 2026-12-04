@@ -85,6 +85,19 @@ public sealed class ArticleService(
         return new ArticlePage(items, page, pageSize, count);
     }
 
+    public Task<IReadOnlyList<ArticleDomain>> GetDomainsAsync(CancellationToken cancellationToken) =>
+        repository.GetDomainsAsync(cancellationToken);
+
+    public async Task<ArticlePage> GetPageByDomainAsync(string domain, int page, int pageSize, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(domain)) throw new ArgumentException("A domain is required.", nameof(domain));
+        if (page < 1) throw new ArgumentOutOfRangeException(nameof(page));
+        if (pageSize is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(pageSize));
+        var items = await repository.GetPageByDomainAsync(domain, page, pageSize, cancellationToken);
+        var count = await repository.CountByDomainAsync(domain, cancellationToken);
+        return new ArticlePage(items, page, pageSize, count);
+    }
+
     public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken)
     {
         var article = await repository.GetByIdAsync(id, cancellationToken);

@@ -10,6 +10,8 @@ public static class ArticleEndpoints
         var group = endpoints.MapGroup("/api/articles").WithTags("Articles");
         group.MapPost("", SubmitAsync).WithName("SubmitArticle").WithSummary("Extract and save a publicly accessible article.");
         group.MapGet("", GetPageAsync).WithName("GetArticles");
+        group.MapGet("/domains", GetDomainsAsync).WithName("GetArticleDomains");
+        group.MapGet("/domains/{domain}", GetDomainPageAsync).WithName("GetArticlesByDomain");
         group.MapGet("/by-url", GetByUrlAsync).WithName("GetArticleByUrl");
         group.MapGet("/{id:guid}", GetByIdAsync).WithName("GetArticleById");
         group.MapDelete("/{id:guid}", DeleteAsync).WithName("DeleteArticle");
@@ -41,6 +43,22 @@ public static class ArticleEndpoints
         if (currentPageSize > 100)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["pageSize"] = ["Page size cannot exceed 100."] });
         var result = await service.GetPageAsync(currentPage, currentPageSize, search, cancellationToken);
+        return Results.Ok(new ArticlePageDto(result.Items.Select(article => ArticleDto.From(article)).ToArray(), result.Page, result.PageSize, result.TotalCount));
+    }
+
+    private static async Task<IResult> GetDomainsAsync(ArticleService service, CancellationToken cancellationToken)
+    {
+        var domains = await service.GetDomainsAsync(cancellationToken);
+        return Results.Ok(domains.Select(domain => new ArticleDomainDto(domain.Name, domain.ArticleCount)).ToArray());
+    }
+
+    private static async Task<IResult> GetDomainPageAsync(string domain, int? page, int? pageSize, ArticleService service, CancellationToken cancellationToken)
+    {
+        var currentPage = page is null or <= 0 ? 1 : page.Value;
+        var currentPageSize = pageSize is null or <= 0 ? 20 : pageSize.Value;
+        if (currentPageSize > 100)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["pageSize"] = ["Page size cannot exceed 100."] });
+        var result = await service.GetPageByDomainAsync(domain, currentPage, currentPageSize, cancellationToken);
         return Results.Ok(new ArticlePageDto(result.Items.Select(article => ArticleDto.From(article)).ToArray(), result.Page, result.PageSize, result.TotalCount));
     }
 
@@ -96,6 +114,7 @@ public static class ArticleEndpoints
 public sealed record SubmitArticleRequest(string Url);
 public sealed record ImportArticleContentRequest(string Content, string? Title);
 public sealed record ArticlePageDto(IReadOnlyList<ArticleDto> Items, int Page, int PageSize, int TotalCount);
+public sealed record ArticleDomainDto(string Name, int ArticleCount);
 public sealed record ArticleDto(
     Guid Id, string OriginalUrl, string NormalizedUrl, string Title, string? Author,
     string? Description, DateTimeOffset? PublishedAt, string? ExtractedContent,

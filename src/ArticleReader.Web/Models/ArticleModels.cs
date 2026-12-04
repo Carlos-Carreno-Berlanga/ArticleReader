@@ -19,6 +19,7 @@ public sealed record ArticleModel(
     bool WasAlreadySaved = false);
 
 public sealed record ArticlePageModel(IReadOnlyList<ArticleModel> Items, int Page, int PageSize, int TotalCount);
+public sealed record ArticleDomainModel(string Name, int ArticleCount);
 
 public sealed record SubmitArticleModel(string Url);
 

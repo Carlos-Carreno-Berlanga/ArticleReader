@@ -19,6 +19,27 @@ public sealed class ArticleRepository(ArticleDbContext dbContext) : IArticleRepo
     }
 
     public Task<int> CountAsync(string? search, CancellationToken cancellationToken) => Filter(search).CountAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<ArticleDomain>> GetDomainsAsync(CancellationToken cancellationToken)
+    {
+        var groups = await dbContext.Articles.AsNoTracking()
+            .GroupBy(article => article.SourceDomain)
+            .Select(group => new { Name = group.Key, ArticleCount = group.Count() })
+            .OrderBy(group => group.Name)
+            .ToListAsync(cancellationToken);
+        return groups.Select(group => new ArticleDomain(group.Name, group.ArticleCount)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<Article>> GetPageByDomainAsync(string domain, int page, int pageSize, CancellationToken cancellationToken) =>
+        await dbContext.Articles.AsNoTracking()
+            .Where(article => article.SourceDomain == domain)
+            .OrderByDescending(article => article.CreatedAt)
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+    public Task<int> CountByDomainAsync(string domain, CancellationToken cancellationToken) =>
+        dbContext.Articles.CountAsync(article => article.SourceDomain == domain, cancellationToken);
+
     public Task AddAsync(Article article, CancellationToken cancellationToken) => dbContext.Articles.AddAsync(article, cancellationToken).AsTask();
     public void AddExtractionAttempt(ExtractionAttempt attempt) => dbContext.ExtractionAttempts.Add(attempt);
     public void Remove(Article article) => dbContext.Articles.Remove(article);
