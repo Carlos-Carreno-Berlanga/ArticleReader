@@ -5,3 +5,10 @@
 .reader-content li{padding-left:4px;margin:0 0 8px}
 .reader-content blockquote{margin:28px 0;padding:4px 0 4px 20px;border-left:3px solid #aebda5;color:#62665d;font-style:italic}
 .reader-content blockquote p:last-child{margin-bottom:0}
+.reader-content code{font:0.88em/1.6 Consolas,'Courier New',monospace;background:#eeeee8;border-radius:4px;padding:2px 5px}
+.reader-content pre{overflow-x:auto;margin:0 0 24px;padding:16px 18px;border:1px solid var(--line);border-radius:7px;background:#f0efe9;font:14px/1.65 Consolas,'Courier New',monospace;white-space:pre-wrap}
+.reader-content pre code{padding:0;background:transparent;border-radius:0;font:inherit}
+.reader-content sub,.reader-content sup{font-size:.75em;line-height:0;position:relative;vertical-align:baseline}
+.reader-content sup{top:-.5em}.reader-content sub{bottom:-.25em}
+.reader-content del,.reader-content s{text-decoration:line-through;color:#77766f}
+.reader-content hr{border:0;border-top:1px solid var(--line);margin:30px auto;max-width:180px}

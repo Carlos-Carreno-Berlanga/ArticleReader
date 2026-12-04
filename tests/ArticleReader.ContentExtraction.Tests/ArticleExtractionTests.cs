@@ -81,11 +81,12 @@ public sealed class ArticleExtractionTests
     [Fact]
     public void Sanitizer_removes_unsafe_markup_and_links()
     {
-        var sanitized = ArticleMarkupSanitizer.Sanitize("<p onclick='x'>Safe <img src=x> text <a href='javascript:alert(1)'>unsafe link</a><a href='/ok'>ok</a></p><script>bad()</script>", Source);
+        var sanitized = ArticleMarkupSanitizer.Sanitize("<p onclick='x'>Safe <img src=x> text <code>inline</code><sup>2</sup><del>removed</del><a href='javascript:alert(1)'>unsafe link</a><a href='/ok' style='color:red'>ok</a></p><pre style='color:red'><code>sample()</code></pre><hr style='border:0'><script>bad()</script><style>.reader-content{display:none}</style>", Source);
 
         sanitized.Should().Contain("Safe").And.Contain("unsafe link");
         sanitized.Should().Contain("href=\"https://news.example/ok\"").And.Contain("target=\"_blank\"");
-        sanitized.Should().NotContain("onclick").And.NotContain("javascript:").And.NotContain("<img").And.NotContain("<script");
+        sanitized.Should().Contain("<code>").And.Contain("<sup>").And.Contain("<del>").And.Contain("<pre>").And.Contain("<hr>");
+        sanitized.Should().NotContain("onclick").And.NotContain("javascript:").And.NotContain("<img").And.NotContain("<script").And.NotContain("<style").And.NotContain("style=").And.NotContain("color:red");
     }
 
     [Fact]

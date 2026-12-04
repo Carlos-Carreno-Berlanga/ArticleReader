@@ -7,7 +7,7 @@ namespace ArticleReader.ContentExtraction.Extraction;
 public static class ArticleMarkupSanitizer
 {
     private static readonly HashSet<string> Allowed = new(StringComparer.OrdinalIgnoreCase)
-    { "p", "h2", "h3", "h4", "h5", "a", "ul", "ol", "li", "blockquote", "strong", "em", "b", "i", "br" };
+    { "p", "h2", "h3", "h4", "h5", "a", "ul", "ol", "li", "blockquote", "strong", "em", "b", "i", "br", "code", "pre", "sub", "sup", "del", "s", "hr" };
     private static readonly HashSet<string> DropWithContents = new(StringComparer.OrdinalIgnoreCase)
     { "script", "style", "iframe", "object", "embed", "svg", "math", "form", "template", "noscript" };
 
