@@ -27,13 +27,13 @@ else if (article is not null)
                 @if (article.PublishedAt is not null) { <span>Published @article.PublishedAt.Value.ToLocalTime().ToString("MMMM d, yyyy")</span> }
             </div>
             <div class="reader-actions"><a class="text-link" href="@article.OriginalUrl" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open original source ↗</a>
-                @if (article.ExtractionStatus is "Failed" or "Unavailable") { <button class="button-secondary" @onclick="RetryAsync" disabled="@isRetrying">@(isRetrying ? "Retrying…" : "Retry extraction")</button> }
+                @if (article.ExtractionStatus is "Failed" or "Unavailable" or "Succeeded") { <button class="button-secondary" @onclick="RetryAsync" disabled="@isRetrying">@(isRetrying ? "Refreshing…" : article.ExtractionStatus == "Succeeded" ? "Refresh extraction" : "Retry extraction")</button> }
             </div>
         </header>
 
         @if (!string.IsNullOrWhiteSpace(article.FeaturedImageUrl))
         {
-            <img class="featured-image" src="@article.FeaturedImageUrl" alt="" referrerpolicy="no-referrer" />
+            <img class="featured-image" src="@Articles.ImageProxyUrl(article.Id, article.FeaturedImageUrl)" alt="" />
         }
 
         @if (article.ExtractionStatus == "Succeeded" && !string.IsNullOrWhiteSpace(article.ExtractedContent))
@@ -41,7 +41,7 @@ else if (article is not null)
             <div class="reader-content">
                 @if (article.ContentFormat == "SanitizedHtml")
                 {
-                    @((MarkupString)article.ExtractedContent)
+                    @((MarkupString)Articles.ProxyImages(article.Id, article.ExtractedContent.Replace(" referrerpolicy=\"no-referrer\"", string.Empty, StringComparison.OrdinalIgnoreCase)))
                 }
                 else
                 {

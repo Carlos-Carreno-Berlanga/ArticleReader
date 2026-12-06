@@ -21,7 +21,7 @@ public sealed class GenericHtmlArticleExtractor : IArticleExtractionProvider
             HtmlContent.Meta(document, "description"),
             HtmlContent.ParseDate(HtmlContent.Meta(document, "article:published_time", "article:published_time") ?? HtmlContent.Meta(document, "date")),
             content,
-            HtmlContent.Meta(document, "og:image", "og:image"),
+            ArticleMarkupSanitizer.ResolveSafeUrl(HtmlContent.Meta(document, "og:image", "og:image"), sourceUri),
             sourceUri.Host,
             Name,
             [],

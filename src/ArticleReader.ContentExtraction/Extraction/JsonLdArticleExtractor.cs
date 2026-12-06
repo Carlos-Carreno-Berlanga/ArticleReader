@@ -26,10 +26,20 @@ public sealed class JsonLdArticleExtractor : IArticleExtractionProvider
                     continue;
 
                 var content = ReadString(article.Value, "articleBody");
-                if (!string.IsNullOrWhiteSpace(content) && content.Contains('<'))
-                    content = new HtmlParser().ParseDocument(content).Body?.TextContent;
+                var articleBodyIsHtml = !string.IsNullOrWhiteSpace(content) && content.Contains('<');
+                if (articleBodyIsHtml)
+                    content = new HtmlParser().ParseDocument(content!).Body?.TextContent;
                 if (string.IsNullOrWhiteSpace(content))
                     content = HtmlContent.Extract(body);
+
+                var sanitizedMarkup = articleBodyIsHtml
+                    ? ArticleMarkupSanitizer.Sanitize(ReadString(article.Value, "articleBody")!, sourceUri)
+                    : HtmlContent.ExtractMarkup(body, sourceUri);
+                var hasInlineImages = sanitizedMarkup.Contains("<img", StringComparison.OrdinalIgnoreCase);
+                var extractedContent = articleBodyIsHtml || hasInlineImages
+                    ? sanitizedMarkup
+                    : HtmlContent.Normalize(content);
+                var contentFormat = articleBodyIsHtml || hasInlineImages ? "SanitizedHtml" : "PlainText";
 
                 return new ArticleExtractionResult(
                     !string.IsNullOrWhiteSpace(content),
@@ -37,14 +47,14 @@ public sealed class JsonLdArticleExtractor : IArticleExtractionProvider
                     ReadPerson(article.Value, "author"),
                     ReadString(article.Value, "description"),
                     HtmlContent.ParseDate(ReadString(article.Value, "datePublished")),
-                    content.Contains('<') ? ArticleMarkupSanitizer.Sanitize(content, sourceUri) : HtmlContent.Normalize(content),
+                    extractedContent,
                     ResolveImage(ReadString(article.Value, "image"), sourceUri),
                     sourceUri.Host,
                     Name,
                     [],
                     string.IsNullOrWhiteSpace(content) ? "JSON-LD article metadata did not include readable content." : null,
                     false,
-                    content.Contains('<') ? "SanitizedHtml" : "PlainText");
+                    contentFormat);
             }
             catch (JsonException)
             {
@@ -109,5 +119,5 @@ public sealed class JsonLdArticleExtractor : IArticleExtractionProvider
     }
 
     private static string? ResolveImage(string? image, Uri sourceUri) =>
-        Uri.TryCreate(sourceUri, image, out var result) ? result.AbsoluteUri : null;
+        ArticleMarkupSanitizer.ResolveSafeUrl(image, sourceUri);
 }

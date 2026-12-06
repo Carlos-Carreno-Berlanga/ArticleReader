@@ -1,11 +1,19 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using ArticleReader.Web.Models;
 
 namespace ArticleReader.Web.Services;
 
 public sealed class ArticleApiClient(HttpClient httpClient)
 {
+    public string ImageProxyUrl(Guid articleId, string imageUrl) =>
+        $"{httpClient.BaseAddress}api/articles/{articleId}/image?url={Uri.EscapeDataString(imageUrl)}";
+
+    public string ProxyImages(Guid articleId, string html) => Regex.Replace(html,
+        "(?i)(<img\\b[^>]*?\\bsrc=\")([^\"]+)(\")",
+        match => match.Groups[1].Value + ImageProxyUrl(articleId, WebUtility.HtmlDecode(match.Groups[2].Value)) + match.Groups[3].Value);
+
     public async Task<ArticleModel> SubmitAsync(string url, CancellationToken cancellationToken = default)
     {
         using var response = await httpClient.PostAsJsonAsync("api/articles", new SubmitArticleModel(url), cancellationToken);

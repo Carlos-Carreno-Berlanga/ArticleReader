@@ -27,9 +27,7 @@ public sealed class ReadabilityArticleExtractor : IArticleExtractionProvider
         DateTimeOffset? publishedAt = article.PublicationDate is { } date
             ? new DateTimeOffset(DateTime.SpecifyKind(date, DateTimeKind.Utc))
             : null;
-        var image = Uri.TryCreate(sourceUri, article.FeaturedImage, out var imageUri)
-            ? imageUri.AbsoluteUri
-            : null;
+        var image = ArticleMarkupSanitizer.ResolveSafeUrl(article.FeaturedImage, sourceUri);
 
         return new ArticleExtractionResult(
             true,

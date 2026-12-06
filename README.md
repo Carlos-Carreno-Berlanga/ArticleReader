@@ -62,6 +62,17 @@ Content-Type: application/json
 {"url":"https://example.com/article"}
 ```
 
+Extract generic page metadata and ranked image candidates without saving an article:
+
+```http
+POST /api/extract
+Content-Type: application/json
+
+{"pageUrl":"https://example.com/article"}
+```
+
+The response contains `pageUrl`, `title`, `description`, and `images`. Each image has a normalized safe URL, a 0–100 relevance score, declared dimensions when present, and an `isHeroImage` flag. Ranking uses page semantics, alt text, image dimensions, and aspect ratio; the extractor does not download image files to inspect them.
+
 List saved articles with pagination and optional search:
 
 ```http
@@ -87,7 +98,7 @@ The URL fetcher accepts only HTTP and HTTPS on standard ports, rejects loopback,
 
 ## Article content storage
 
-Article bodies continue to use the `ExtractedContent` column and API field. The `ContentFormat` field marks content as `SanitizedHtml` or `PlainText`. New HTML extraction stores a strict sanitized fragment containing supported headings, paragraphs, links, lists, and quotations; user supplied text remains plain text. The database migration adds `ContentFormat` with a `PlainText` default, so existing saved articles need no rewrite and remain readable. The reader styles sanitized fragments with its own stylesheet. Links are resolved against the source URL and restricted to HTTP or HTTPS.
+Article bodies continue to use the `ExtractedContent` column and API field. The `ContentFormat` field marks content as `SanitizedHtml` or `PlainText`. New HTML extraction stores a strict sanitized fragment containing supported headings, paragraphs, links, lists, quotations, and article images; user supplied text remains plain text. Image URLs and alt text are stored in the fragment instead of downloading image files, which saves database space but means an image can later change or disappear at its publisher. Images use the existing fragment format, so no additional database migration is needed for them; existing saved rows remain readable. The earlier `ContentFormat` migration defaults existing rows to `PlainText`. The reader styles sanitized fragments with its own stylesheet. Links and image URLs are resolved against the source URL and restricted to HTTP or HTTPS. Tracking and clearly decorative images are discarded.
 
 Extraction still uses the existing public page retrieval and access checks. It does not authenticate, bypass subscriptions, or fetch restricted article text.
 

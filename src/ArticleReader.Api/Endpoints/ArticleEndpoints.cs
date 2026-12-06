@@ -1,5 +1,7 @@
 using ArticleReader.Application.Articles;
 using ArticleReader.Domain.Articles;
+using ArticleReader.Infrastructure.Fetching;
+using System.Net;
 
 namespace ArticleReader.Api.Endpoints;
 
@@ -7,6 +9,7 @@ public static class ArticleEndpoints
 {
     public static IEndpointRouteBuilder MapArticleEndpoints(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapPost("/api/extract", ExtractMetadataAsync).WithTags("Extraction").WithName("ExtractPageMetadata");
         var group = endpoints.MapGroup("/api/articles").WithTags("Articles");
         group.MapPost("", SubmitAsync).WithName("SubmitArticle").WithSummary("Extract and save a publicly accessible article.");
         group.MapGet("", GetPageAsync).WithName("GetArticles");
@@ -14,10 +17,28 @@ public static class ArticleEndpoints
         group.MapGet("/domains/{domain}", GetDomainPageAsync).WithName("GetArticlesByDomain");
         group.MapGet("/by-url", GetByUrlAsync).WithName("GetArticleByUrl");
         group.MapGet("/{id:guid}", GetByIdAsync).WithName("GetArticleById");
+        group.MapGet("/{id:guid}/image", GetImageAsync).WithName("GetArticleImage");
         group.MapDelete("/{id:guid}", DeleteAsync).WithName("DeleteArticle");
         group.MapPost("/{id:guid}/extract", RetryAsync).WithName("RetryArticleExtraction");
         group.MapPost("/{id:guid}/import", ImportContentAsync).WithName("ImportArticleContent").WithSummary("Save article text supplied by a user who can legitimately access it.");
         return endpoints;
+    }
+
+    private static async Task<IResult> ExtractMetadataAsync(ExtractPageRequest request, IArticleExtractor extractor, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.PageUrl))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["pageUrl"] = ["Page URL is required."] });
+        try
+        {
+            var result = await extractor.ExtractAsync(request.PageUrl, cancellationToken);
+            if (!result.Success)
+                return Results.UnprocessableEntity(new { error = result.Error, warnings = result.Warnings });
+            return Results.Ok(new ExtractPageResponse(request.PageUrl, result.Title, result.Description, result.Images ?? []));
+        }
+        catch (ArgumentException exception)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["pageUrl"] = [exception.Message] });
+        }
     }
 
     private static async Task<IResult> SubmitAsync(SubmitArticleRequest request, ArticleService service, CancellationToken cancellationToken)
@@ -81,6 +102,88 @@ public static class ArticleEndpoints
         return article is null ? Results.NotFound() : Results.Ok(ArticleDto.From(article));
     }
 
+    private static async Task<IResult> GetImageAsync(Guid id, string url, ArticleService service,
+        IHttpClientFactory clients, ILoggerFactory loggerFactory, CancellationToken cancellationToken)
+    {
+        var logger = loggerFactory.CreateLogger("ArticleReader.Api.Images");
+        var article = await service.GetByIdAsync(id, cancellationToken);
+        if (article is null || !Uri.TryCreate(url, UriKind.Absolute, out var imageUri)
+            || imageUri.Scheme != Uri.UriSchemeHttps || imageUri.Port != 443 || !string.IsNullOrEmpty(imageUri.UserInfo))
+            return Results.NotFound();
+
+        if (!Uri.TryCreate(article.OriginalUrl, UriKind.Absolute, out var sourceUri))
+            return Results.BadRequest();
+        var sourceHost = sourceUri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? sourceUri.Host[4..] : sourceUri.Host;
+        if (!(imageUri.Host.Equals(sourceHost, StringComparison.OrdinalIgnoreCase)
+            || imageUri.Host.EndsWith("." + sourceHost, StringComparison.OrdinalIgnoreCase)))
+            return Results.BadRequest();
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            var client = clients.CreateClient("article-fetcher");
+            for (var redirect = 0; redirect <= 3; redirect++)
+            {
+                if (imageUri.Scheme != Uri.UriSchemeHttps || imageUri.Port != 443 || string.IsNullOrEmpty(imageUri.Host)
+                    || !(imageUri.Host.Equals(sourceHost, StringComparison.OrdinalIgnoreCase)
+                        || imageUri.Host.EndsWith("." + sourceHost, StringComparison.OrdinalIgnoreCase)))
+                    return Results.BadRequest();
+                await PublicAddressPolicy.ResolveAndValidateAsync(imageUri.DnsSafeHost, timeout.Token);
+
+                HttpResponseMessage? response = null;
+                for (var attempt = 0; attempt < 3; attempt++)
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Get, imageUri);
+                    request.Headers.UserAgent.ParseAdd("Mozilla/5.0 ArticleReader/1.0");
+                    request.Headers.Accept.ParseAdd("image/avif,image/webp,image/*,*/*;q=0.8");
+                    request.Headers.Referrer = new Uri(sourceUri.GetLeftPart(UriPartial.Authority) + "/");
+                    response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                    if ((int)response.StatusCode is not (403 or 429 or 500 or 502 or 503 or 504) || attempt == 2) break;
+                    var retryDelay = response.Headers.RetryAfter?.Delta;
+                    response.Dispose();
+                    await Task.Delay(retryDelay is { } delay && delay <= TimeSpan.FromSeconds(2)
+                        ? delay : TimeSpan.FromMilliseconds(250 * (attempt + 1)), timeout.Token);
+                }
+
+                using (var imageResponse = response!)
+                {
+                    if ((int)imageResponse.StatusCode is >= 300 and < 400 && imageResponse.Headers.Location is { } location)
+                    {
+                        if (redirect == 3) return Results.NotFound();
+                        imageUri = new Uri(imageUri, location);
+                        continue;
+                    }
+                    if (!imageResponse.IsSuccessStatusCode || imageResponse.Content.Headers.ContentType?.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true
+                        || imageResponse.Content.Headers.ContentLength is > 10_000_000)
+                    {
+                        logger.LogWarning("Image fetch for article {ArticleId} from {ImageHost} returned HTTP {StatusCode} and content type {ContentType}",
+                            id, imageUri.Host, (int)imageResponse.StatusCode, imageResponse.Content.Headers.ContentType?.MediaType);
+                        return Results.NotFound();
+                    }
+
+                    await using var stream = await imageResponse.Content.ReadAsStreamAsync(timeout.Token);
+                    using var buffer = new MemoryStream();
+                    var chunk = new byte[16 * 1024];
+                    while (true)
+                    {
+                        var read = await stream.ReadAsync(chunk, timeout.Token);
+                        if (read == 0) break;
+                        if (buffer.Length + read > 10_000_000) return Results.NotFound();
+                        await buffer.WriteAsync(chunk.AsMemory(0, read), timeout.Token);
+                    }
+                    return Results.Bytes(buffer.ToArray(), imageResponse.Content.Headers.ContentType!.MediaType,
+                        enableRangeProcessing: false);
+                }
+            }
+            return Results.NotFound();
+        }
+        catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException or System.Net.Sockets.SocketException or OperationCanceledException)
+        {
+            return Results.NotFound();
+        }
+    }
+
     private static async Task<IResult> DeleteAsync(Guid id, ArticleService service, CancellationToken cancellationToken) =>
         await service.DeleteAsync(id, cancellationToken) ? Results.NoContent() : Results.NotFound();
 
@@ -112,6 +215,8 @@ public static class ArticleEndpoints
 }
 
 public sealed record SubmitArticleRequest(string Url);
+public sealed record ExtractPageRequest(string PageUrl);
+public sealed record ExtractPageResponse(string PageUrl, string? Title, string? Description, IReadOnlyList<ExtractedImage> Images);
 public sealed record ImportArticleContentRequest(string Content, string? Title);
 public sealed record ArticlePageDto(IReadOnlyList<ArticleDto> Items, int Page, int PageSize, int TotalCount);
 public sealed record ArticleDomainDto(string Name, int ArticleCount);

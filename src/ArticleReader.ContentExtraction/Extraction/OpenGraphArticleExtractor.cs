@@ -32,5 +32,5 @@ public sealed class OpenGraphArticleExtractor : IArticleExtractionProvider
     }
 
     private static string? ResolveImage(string? image, Uri sourceUri) =>
-        Uri.TryCreate(sourceUri, image, out var result) ? result.AbsoluteUri : null;
+        ArticleMarkupSanitizer.ResolveSafeUrl(image, sourceUri);
 }

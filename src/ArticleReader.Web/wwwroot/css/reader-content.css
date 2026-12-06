@@ -12,3 +12,4 @@
 .reader-content sup{top:-.5em}.reader-content sub{bottom:-.25em}
 .reader-content del,.reader-content s{text-decoration:line-through;color:#77766f}
 .reader-content hr{border:0;border-top:1px solid var(--line);margin:30px auto;max-width:180px}
+.reader-content img{display:block;max-width:100%;height:auto;margin:26px auto;border-radius:7px}

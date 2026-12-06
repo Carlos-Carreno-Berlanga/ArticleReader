@@ -64,6 +64,21 @@ public sealed class ArticleWorkflowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Extract_endpoint_returns_page_metadata_and_ranked_images()
+    {
+        _factory.Fetcher.Result = new ArticleFetchResult(new Uri("https://example.com/image-story"), "text/html",
+            "<html><head><title>Image story</title><meta name='description' content='A sample description'><meta property='og:image' content='/hero.jpg'><meta property='og:image:width' content='1600'><meta property='og:image:height' content='900'></head><body><article><p>This public article has enough words to validate extraction and return a useful result through the metadata endpoint with meaningful context for a complete readable page.</p><p>The integration fixture keeps the check deterministic while confirming dimensions and hero selection are included in the response object.</p><img src='/hero.jpg' alt='Hero'></article></body></html>");
+
+        var response = await _client.PostAsJsonAsync("/api/extract", new { PageUrl = "https://example.com/image-story" });
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        using var payload = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        payload.RootElement.GetProperty("pageUrl").GetString().Should().Be("https://example.com/image-story");
+        payload.RootElement.GetProperty("title").GetString().Should().Be("Image story");
+        payload.RootElement.GetProperty("images")[0].GetProperty("isHeroImage").GetBoolean().Should().BeTrue();
+        payload.RootElement.GetProperty("images")[0].GetProperty("width").GetInt32().Should().Be(1600);
+    }
+
+    [Fact]
     public async Task Duplicate_submission_does_not_create_duplicate_article()
     {
         var first = await _client.PostAsJsonAsync("/api/articles", new { Url = "https://example.com/duplicate" });

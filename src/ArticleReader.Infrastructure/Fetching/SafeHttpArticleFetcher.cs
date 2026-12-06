@@ -30,11 +30,7 @@ public sealed class SafeHttpArticleFetcher(
             for (var redirectCount = 0; ; redirectCount++)
             {
                 await ValidatePublicDestinationAsync(currentUri, timeout.Token);
-                using var request = new HttpRequestMessage(HttpMethod.Get, currentUri);
-                request.Headers.UserAgent.ParseAdd(_options.UserAgent);
-                request.Headers.Accept.ParseAdd("text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,application/xml;q=0.9,*/*;q=0.1");
-
-                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                using var response = await SendWithRetryAsync(client, currentUri, timeout.Token);
                 if (IsRedirect(response.StatusCode))
                 {
                     if (redirectCount >= _options.MaximumRedirects || response.Headers.Location is null)
@@ -75,6 +71,29 @@ public sealed class SafeHttpArticleFetcher(
         {
             logger.LogWarning(exception, "Article fetch failed for {SourceDomain} after {ElapsedMilliseconds} ms", uri.Host, stopwatch.ElapsedMilliseconds);
             throw;
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendWithRetryAsync(HttpClient client, Uri uri, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.UserAgent.ParseAdd(_options.UserAgent);
+            request.Headers.Accept.ParseAdd("text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,application/xml;q=0.9,*/*;q=0.1");
+            var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            var retryable = response.StatusCode == HttpStatusCode.Forbidden
+                || response.StatusCode == (HttpStatusCode)429
+                || (int)response.StatusCode is 500 or 502 or 503 or 504;
+            if (!retryable || attempt >= 2)
+                return response;
+
+            var retryAfter = response.Headers.RetryAfter?.Delta;
+            response.Dispose();
+            var delay = retryAfter is { } retryDelay && retryDelay <= TimeSpan.FromSeconds(2)
+                ? retryDelay
+                : TimeSpan.FromMilliseconds(300 * (attempt + 1));
+            await Task.Delay(delay, cancellationToken);
         }
     }
 

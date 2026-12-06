@@ -81,7 +81,7 @@ public sealed class ArticleExtractionEngine(
         var result = TryExtract(page, warnings, out var foundContent);
         if (result is not null)
         {
-            logger.LogInformation("Article extraction succeeded for {SourceDomain} using {ExtractionMethod}; {WordCount} words, {WarningCount} warnings", page.FinalUri.Host, result.ExtractionMethod, HtmlContent.WordCount(result.MainContent ?? string.Empty), result.Warnings.Count);
+            logger.LogInformation("Article extraction succeeded for {SourceDomain} using {ExtractionMethod}; {WordCount} words, {ImageCount} inline images, {WarningCount} warnings", page.FinalUri.Host, result.ExtractionMethod, HtmlContent.WordCount(result.MainContent ?? string.Empty), CountInlineImages(result.MainContent), result.Warnings.Count);
             return result;
         }
 
@@ -102,7 +102,7 @@ public sealed class ArticleExtractionEngine(
                 foundContent |= renderedContentFound;
                 if (result is not null)
                 {
-                    logger.LogInformation("Rendered article extraction succeeded for {SourceDomain} using {ExtractionMethod}; {WordCount} words, {WarningCount} warnings", page.FinalUri.Host, result.ExtractionMethod, HtmlContent.WordCount(result.MainContent ?? string.Empty), result.Warnings.Count);
+                    logger.LogInformation("Rendered article extraction succeeded for {SourceDomain} using {ExtractionMethod}; {WordCount} words, {ImageCount} inline images, {WarningCount} warnings", page.FinalUri.Host, result.ExtractionMethod, HtmlContent.WordCount(result.MainContent ?? string.Empty), CountInlineImages(result.MainContent), result.Warnings.Count);
                     return result with { Warnings = warnings.Concat(result.Warnings).Distinct().ToArray() };
                 }
             }
@@ -246,7 +246,11 @@ public sealed class ArticleExtractionEngine(
                     continue;
                 }
 
-                return candidate with { Warnings = warnings.Concat(candidate.Warnings).Distinct().ToArray() };
+                return candidate with
+                {
+                    Warnings = warnings.Concat(candidate.Warnings).Distinct().ToArray(),
+                    Images = ImageMetadataExtractor.Extract(page.Body, page.FinalUri, candidate.FeaturedImageUrl)
+                };
             }
 
             warnings.AddRange(candidate.Warnings);
@@ -258,4 +262,11 @@ public sealed class ArticleExtractionEngine(
 
     private static ArticleExtractionResult Failure(string error, bool unavailable = false, IReadOnlyList<string>? warnings = null) =>
         new(false, null, null, null, null, null, null, null, null, warnings ?? [], error, unavailable);
+
+    private static int CountInlineImages(string? markup)
+    {
+        if (string.IsNullOrWhiteSpace(markup)) return 0;
+        var document = new HtmlParser().ParseDocument($"<body>{markup}</body>");
+        return document.QuerySelectorAll("img").Length;
+    }
 }

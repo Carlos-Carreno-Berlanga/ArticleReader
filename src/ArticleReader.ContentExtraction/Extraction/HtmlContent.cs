@@ -7,7 +7,7 @@ internal static class HtmlContent
     public static string ExtractMarkup(string html, Uri sourceUri)
     {
         var document = new HtmlParser().ParseDocument(html);
-        foreach (var node in document.QuerySelectorAll("script, style, noscript, nav, footer, header, aside, form, button, [aria-hidden='true']"))
+        foreach (var node in document.QuerySelectorAll("script, style, nav, footer, header, aside, form, button, [aria-hidden='true']"))
             node.Remove();
         var selectors = new[] { "[itemprop='articleBody']", "article", "[role='main']", "main", ".article-body", ".article-content", ".post-content", ".entry-content", ".story-body", ".content-body" };
         var root = selectors.SelectMany(selector => document.QuerySelectorAll(selector)).Distinct()

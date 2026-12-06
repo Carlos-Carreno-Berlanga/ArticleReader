@@ -3,7 +3,7 @@ using System.Net.Sockets;
 
 namespace ArticleReader.Infrastructure.Fetching;
 
-internal static class PublicAddressPolicy
+public static class PublicAddressPolicy
 {
     public static async Task<IPAddress[]> ResolveAndValidateAsync(string host, CancellationToken cancellationToken)
     {
