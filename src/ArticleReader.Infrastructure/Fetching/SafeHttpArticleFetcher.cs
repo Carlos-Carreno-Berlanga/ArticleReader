@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Sockets;
-using System.Text;
 using System.Diagnostics;
 using ArticleReader.Application.Articles;
 using Microsoft.Extensions.Logging;
@@ -27,7 +26,8 @@ public sealed class SafeHttpArticleFetcher(
         using var client = httpClientFactory.CreateClient("article-fetcher");
         try
         {
-            for (var redirectCount = 0; ; redirectCount++)
+            var redirectCount = 0;
+            while (true)
             {
                 await ValidatePublicDestinationAsync(currentUri, timeout.Token);
                 using var response = await SendWithRetryAsync(client, currentUri, timeout.Token);
@@ -38,7 +38,8 @@ public sealed class SafeHttpArticleFetcher(
                     var previousHost = currentUri.Host;
                     currentUri = new Uri(currentUri, response.Headers.Location);
                     ValidateScheme(currentUri);
-                    logger.LogInformation("Article source redirected with HTTP {StatusCode} from {SourceDomain} to {RedirectDomain} (redirect {RedirectNumber})", (int)response.StatusCode, previousHost, currentUri.Host, redirectCount + 1);
+                    redirectCount++;
+                    logger.LogInformation("Article source redirected with HTTP {StatusCode} from {SourceDomain} to {RedirectDomain} (redirect {RedirectNumber})", (int)response.StatusCode, previousHost, currentUri.Host, redirectCount);
                     continue;
                 }
 
@@ -56,27 +57,23 @@ public sealed class SafeHttpArticleFetcher(
                     throw new InvalidDataException("The article page exceeds the configured response size limit.");
                 }
 
-                var body = await ReadLimitedAsync(response, timeout.Token);
+                var body = await ReadLimitedAsync(response, currentUri.Host, timeout.Token);
                 var contentType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
                 logger.LogInformation("Fetched article response from {SourceDomain}: HTTP {StatusCode}, content type {ContentType}, {ContentLength} bytes, {ElapsedMilliseconds} ms", currentUri.Host, (int)response.StatusCode, contentType, response.Content.Headers.ContentLength, stopwatch.ElapsedMilliseconds);
                 return new ArticleFetchResult(currentUri, contentType, body);
             }
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning("Article fetch timed out for {SourceDomain} after {ElapsedMilliseconds} ms", uri.Host, stopwatch.ElapsedMilliseconds);
+            logger.LogWarning(ex,"Article fetch timed out for {SourceDomain} after {ElapsedMilliseconds} ms", uri.Host, stopwatch.ElapsedMilliseconds);
             throw new ArticleUnavailableException("The page did not respond before the configured timeout.");
-        }
-        catch (Exception exception) when (exception is not (OperationCanceledException or ArticleUnavailableException))
-        {
-            logger.LogWarning(exception, "Article fetch failed for {SourceDomain} after {ElapsedMilliseconds} ms", uri.Host, stopwatch.ElapsedMilliseconds);
-            throw;
         }
     }
 
     private async Task<HttpResponseMessage> SendWithRetryAsync(HttpClient client, Uri uri, CancellationToken cancellationToken)
     {
-        for (var attempt = 0; ; attempt++)
+        var attempt = 0;
+        while (true)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.UserAgent.ParseAdd(_options.UserAgent);
@@ -94,10 +91,11 @@ public sealed class SafeHttpArticleFetcher(
                 ? retryDelay
                 : TimeSpan.FromMilliseconds(300 * (attempt + 1));
             await Task.Delay(delay, cancellationToken);
+            attempt++;
         }
     }
 
-    private async Task ValidatePublicDestinationAsync(Uri uri, CancellationToken cancellationToken)
+    private static async Task ValidatePublicDestinationAsync(Uri uri, CancellationToken cancellationToken)
     {
         var addresses = await PublicAddressPolicy.ResolveAndValidateAsync(uri.DnsSafeHost, cancellationToken);
         if (addresses.Length == 0)
@@ -112,7 +110,7 @@ public sealed class SafeHttpArticleFetcher(
             throw new InvalidOperationException("Only standard HTTP and HTTPS ports are supported.");
     }
 
-    private async Task<string> ReadLimitedAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    private async Task<string> ReadLimitedAsync(HttpResponseMessage response, string sourceHost, CancellationToken cancellationToken)
     {
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var buffer = new MemoryStream();
@@ -126,15 +124,17 @@ public sealed class SafeHttpArticleFetcher(
             await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
         }
 
-        var encoding = Encoding.UTF8;
-        var charset = response.Content.Headers.ContentType?.CharSet?.Trim('"');
-        if (!string.IsNullOrWhiteSpace(charset))
+        var charset = response.Content.Headers.ContentType?.CharSet;
+        var body = HtmlEncoding.Decode(buffer.ToArray(), charset, out var encodingName);
+        logger.LogInformation("Decoded article response from {SourceDomain} using {EncodingName} (declared charset {DeclaredCharset})",
+            sourceHost, encodingName, charset);
+        var replacementCount = body.Count(character => character == '\uFFFD');
+        if (replacementCount > 0)
         {
-            try { encoding = Encoding.GetEncoding(charset); }
-            catch (ArgumentException) { }
+            logger.LogWarning("Decoded article response from {SourceDomain} contains {ReplacementCharacterCount} replacement characters using {EncodingName} (declared charset {DeclaredCharset}); the source may use a mislabeled or unsupported encoding",
+                sourceHost, replacementCount, encodingName, charset);
         }
-
-        return encoding.GetString(buffer.ToArray());
+        return body;
     }
 
     private static bool IsRedirect(HttpStatusCode statusCode) =>

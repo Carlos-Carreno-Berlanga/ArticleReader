@@ -1,4 +1,5 @@
 using AngleSharp.Html.Parser;
+using System.Globalization;
 
 namespace ArticleReader.ContentExtraction.Extraction;
 
@@ -62,7 +63,9 @@ internal static class HtmlContent
         string.Join(' ', (text ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     public static DateTimeOffset? ParseDate(string? value) =>
-        DateTimeOffset.TryParse(value, out var date) ? date : null;
+        DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : null;
 
     public static int WordCount(string value) => value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
 

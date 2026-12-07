@@ -7,6 +7,10 @@ namespace ArticleReader.Api.Endpoints;
 
 public static class ArticleEndpoints
 {
+    private const string SLASH = "/";
+    private const string IMAGE = "image/";
+    private const string REQUESCANCELEDBYCLIENT = "the client canceled the request";
+
     public static IEndpointRouteBuilder MapArticleEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/api/extract", ExtractMetadataAsync).WithTags("Extraction").WithName("ExtractPageMetadata");
@@ -102,33 +106,79 @@ public static class ArticleEndpoints
         return article is null ? Results.NotFound() : Results.Ok(ArticleDto.From(article));
     }
 
-    private static async Task<IResult> GetImageAsync(Guid id, string url, ArticleService service,
-        IHttpClientFactory clients, ILoggerFactory loggerFactory, CancellationToken cancellationToken)
+    private static async Task<IResult> GetImageAsync(Guid id, string? url, ArticleService service,
+        IHttpClientFactory clients, ILoggerFactory loggerFactory, HttpContext context, CancellationToken cancellationToken)
     {
         var logger = loggerFactory.CreateLogger("ArticleReader.Api.Images");
+        var traceId = context.TraceIdentifier;
+
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            LogImageProxyRejection(logger, id, traceId, redirect: 0, imageUri: null, StatusCodes.Status400BadRequest,
+                "the url query parameter is missing or empty");
+            return Results.BadRequest();
+        }
+
         var article = await service.GetByIdAsync(id, cancellationToken);
-        if (article is null || !Uri.TryCreate(url, UriKind.Absolute, out var imageUri)
-            || imageUri.Scheme != Uri.UriSchemeHttps || imageUri.Port != 443 || !string.IsNullOrEmpty(imageUri.UserInfo))
+        if (article is null)
+        {
+            LogImageProxyRejection(logger, id, traceId, redirect: 0, imageUri: null, StatusCodes.Status404NotFound,
+                "the article was not found");
             return Results.NotFound();
+        }
+
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var imageUri))
+        {
+            string? reason;
+            if (url.StartsWith('/'))
+            {
+                reason = url.StartsWith("//", StringComparison.Ordinal)
+                ? "the image URL is protocol-relative and must be an absolute https URL"
+                : "the image URL is relative and must be an absolute https URL";
+            }
+            else
+            {
+                reason = url.StartsWith("//", StringComparison.Ordinal)
+                ? "the image URL is protocol-relative and must be an absolute https URL"
+                : $"the image URL is not an absolute URI (length {url.Length})";
+            }
+
+            LogImageProxyRejection(logger, id, traceId, redirect: 0, imageUri: null, StatusCodes.Status404NotFound, reason);
+            return Results.NotFound();
+        }
+
+        if (GetImageUriValidationError(imageUri) is { } initialValidationError)
+        {
+            LogImageProxyRejection(logger, id, traceId, redirect: 0, imageUri, StatusCodes.Status404NotFound, initialValidationError);
+            return Results.NotFound();
+        }
 
         if (!Uri.TryCreate(article.OriginalUrl, UriKind.Absolute, out var sourceUri))
+        {
+            LogImageProxyRejection(logger, id, traceId, redirect: 0, imageUri, StatusCodes.Status400BadRequest,
+                "the article's original URL is not a valid absolute URI");
             return Results.BadRequest();
-        var sourceHost = sourceUri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? sourceUri.Host[4..] : sourceUri.Host;
-        if (!(imageUri.Host.Equals(sourceHost, StringComparison.OrdinalIgnoreCase)
-            || imageUri.Host.EndsWith("." + sourceHost, StringComparison.OrdinalIgnoreCase)))
-            return Results.BadRequest();
+        }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        var redirect = 0;
+        var attemptedUri = imageUri;
         try
         {
             var client = clients.CreateClient("article-fetcher");
-            for (var redirect = 0; redirect <= 3; redirect++)
+            for (redirect = 0; redirect <= 3; redirect++)
             {
-                if (imageUri.Scheme != Uri.UriSchemeHttps || imageUri.Port != 443 || string.IsNullOrEmpty(imageUri.Host)
-                    || !(imageUri.Host.Equals(sourceHost, StringComparison.OrdinalIgnoreCase)
-                        || imageUri.Host.EndsWith("." + sourceHost, StringComparison.OrdinalIgnoreCase)))
+                attemptedUri = imageUri;
+                // Article images may live on a CDN or another public host. Allow any public
+                // HTTPS destination, but reject private, loopback, link-local, and reserved
+                // addresses for the initial request and every redirect hop.
+                if (GetImageUriValidationError(imageUri) is { } redirectValidationError)
+                {
+                    LogImageProxyRejection(logger, id, traceId, redirect, imageUri, StatusCodes.Status400BadRequest,
+                        redirectValidationError);
                     return Results.BadRequest();
+                }
                 await PublicAddressPolicy.ResolveAndValidateAsync(imageUri.DnsSafeHost, timeout.Token);
 
                 HttpResponseMessage? response = null;
@@ -137,7 +187,7 @@ public static class ArticleEndpoints
                     using var request = new HttpRequestMessage(HttpMethod.Get, imageUri);
                     request.Headers.UserAgent.ParseAdd("Mozilla/5.0 ArticleReader/1.0");
                     request.Headers.Accept.ParseAdd("image/avif,image/webp,image/*,*/*;q=0.8");
-                    request.Headers.Referrer = new Uri(sourceUri.GetLeftPart(UriPartial.Authority) + "/");
+                    request.Headers.Referrer = new Uri(sourceUri.GetLeftPart(UriPartial.Authority) + SLASH);
                     response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
                     if ((int)response.StatusCode is not (403 or 429 or 500 or 502 or 503 or 504) || attempt == 2) break;
                     var retryDelay = response.Headers.RetryAfter?.Delta;
@@ -150,15 +200,39 @@ public static class ArticleEndpoints
                 {
                     if ((int)imageResponse.StatusCode is >= 300 and < 400 && imageResponse.Headers.Location is { } location)
                     {
-                        if (redirect == 3) return Results.NotFound();
-                        imageUri = new Uri(imageUri, location);
+                        if (redirect == 3)
+                        {
+                            LogImageProxyRejection(logger, id, traceId, redirect, imageUri, StatusCodes.Status404NotFound,
+                                "the redirect limit of 3 was exceeded");
+                            return Results.NotFound();
+                        }
+                        if (!Uri.TryCreate(imageUri, location, out var redirectedUri) || redirectedUri is null)
+                        {
+                            LogImageProxyRejection(logger, id, traceId, redirect, imageUri, StatusCodes.Status404NotFound,
+                                "the redirect location could not be resolved");
+                            return Results.NotFound();
+                        }
+                        imageUri = redirectedUri;
                         continue;
                     }
-                    if (!imageResponse.IsSuccessStatusCode || imageResponse.Content.Headers.ContentType?.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true
-                        || imageResponse.Content.Headers.ContentLength is > 10_000_000)
+
+                    var contentType = imageResponse.Content.Headers.ContentType?.MediaType;
+                    var contentLength = imageResponse.Content.Headers.ContentLength;
+                    string v = $"the upstream content type '{contentType}' is not an image";
+                    string? contentTooBig = contentLength is > 10_000_000
+                                ? $"the upstream content length {contentLength} exceeds the 10 MB limit"
+                                : null;
+                    string? imageHelper = contentType?.StartsWith(IMAGE, StringComparison.OrdinalIgnoreCase) != true
+                            ? v
+                            : contentTooBig;
+                    var rejectionReason = !imageResponse.IsSuccessStatusCode
+                        ? $"the upstream server returned HTTP {(int)imageResponse.StatusCode}"
+                        : imageHelper;
+                    if (rejectionReason is not null)
                     {
-                        logger.LogWarning("Image fetch for article {ArticleId} from {ImageHost} returned HTTP {StatusCode} and content type {ContentType}",
-                            id, imageUri.Host, (int)imageResponse.StatusCode, imageResponse.Content.Headers.ContentType?.MediaType);
+                        logger.LogWarning(
+                            "Image proxy returned 404 for article {ArticleId} at redirect hop {Redirect} from {ImageHost}: {Reason}; content type {ContentType}; content length {ContentLength}; trace {TraceId}",
+                            id, redirect, imageUri.Host, rejectionReason, contentType, contentLength, traceId);
                         return Results.NotFound();
                     }
 
@@ -169,7 +243,13 @@ public static class ArticleEndpoints
                     {
                         var read = await stream.ReadAsync(chunk, timeout.Token);
                         if (read == 0) break;
-                        if (buffer.Length + read > 10_000_000) return Results.NotFound();
+                        if (buffer.Length + read > 10_000_000)
+                        {
+                            logger.LogWarning(
+                                "Image proxy returned 404 for article {ArticleId} at redirect hop {Redirect} from {ImageHost}: the image exceeded the 10 MB limit while streaming; trace {TraceId}",
+                                id, redirect, imageUri.Host, traceId);
+                            return Results.NotFound();
+                        }
                         await buffer.WriteAsync(chunk.AsMemory(0, read), timeout.Token);
                     }
                     return Results.Bytes(buffer.ToArray(), imageResponse.Content.Headers.ContentType!.MediaType,
@@ -180,8 +260,43 @@ public static class ArticleEndpoints
         }
         catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException or System.Net.Sockets.SocketException or OperationCanceledException)
         {
+            string? reason;
+            if (cancellationToken.IsCancellationRequested)
+            {
+                reason = exception is OperationCanceledException
+                ? REQUESCANCELEDBYCLIENT
+                : exception.Message;
+            }
+            else
+            {
+                reason = exception is OperationCanceledException
+                ? "the request timed out"
+                : exception.Message;
+            }
+
+            logger.LogWarning(exception,
+                "Image proxy returned 404 for article {ArticleId} at redirect hop {Redirect} for host {ImageHost}: {Reason}; trace {TraceId}",
+                id, redirect, attemptedUri.Host, reason, traceId);
             return Results.NotFound();
         }
+    }
+
+    private static string? GetImageUriValidationError(Uri imageUri)
+    {
+        if (imageUri.Scheme != Uri.UriSchemeHttps) return $"the scheme '{imageUri.Scheme}' is not https";
+        if (imageUri.Port != 443) return $"the port {imageUri.Port} is not 443";
+        if (string.IsNullOrEmpty(imageUri.Host)) return "the host is empty";
+        if (!string.IsNullOrEmpty(imageUri.UserInfo)) return "the URL contains embedded credentials";
+        return null;
+    }
+
+    private static void LogImageProxyRejection(ILogger logger, Guid articleId, string traceId, int redirect, Uri? imageUri,
+        int statusCode, string reason)
+    {
+        logger.LogWarning(
+            "Image proxy returned {StatusCode} for article {ArticleId} at redirect hop {Redirect}: {Reason}; image host {ImageHost}; scheme {ImageScheme}; port {ImagePort}; credentials present {HasCredentials}; trace {TraceId}",
+            statusCode, articleId, redirect, reason, imageUri?.Host, imageUri?.Scheme, imageUri?.Port,
+            imageUri is not null && !string.IsNullOrEmpty(imageUri.UserInfo), traceId);
     }
 
     private static async Task<IResult> DeleteAsync(Guid id, ArticleService service, CancellationToken cancellationToken) =>

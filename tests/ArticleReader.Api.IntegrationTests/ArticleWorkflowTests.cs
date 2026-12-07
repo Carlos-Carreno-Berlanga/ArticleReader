@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using ArticleReader.Api.Endpoints;
 using ArticleReader.Application.Articles;
@@ -113,6 +115,75 @@ public sealed class ArticleWorkflowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Image_proxy_allows_a_public_https_host_outside_the_article_domain()
+    {
+        var saved = await _client.PostAsJsonAsync("/api/articles", new { Url = "https://example.com/image-proxy" });
+        var article = await saved.Content.ReadFromJsonAsync<ArticleDto>();
+
+        var imageUrl = Uri.EscapeDataString("https://1.1.1.1/photo.png");
+        var response = await _client.GetAsync($"/api/articles/{article!.Id}/image?url={imageUrl}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("image/png");
+    }
+
+    [Fact]
+    public async Task Image_proxy_still_rejects_private_network_hosts()
+    {
+        var saved = await _client.PostAsJsonAsync("/api/articles", new { Url = "https://example.com/image-proxy-private" });
+        var article = await saved.Content.ReadFromJsonAsync<ArticleDto>();
+
+        var imageUrl = Uri.EscapeDataString("https://127.0.0.1/photo.png");
+        var response = await _client.GetAsync($"/api/articles/{article!.Id}/image?url={imageUrl}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        _factory.Logs.Entries.Should().Contain(entry =>
+            entry.Category == "ArticleReader.Api.Images"
+            && entry.Level == LogLevel.Warning
+            && entry.Message.Contains("private, local, or reserved", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Image_proxy_logs_a_missing_url_query_parameter()
+    {
+        var saved = await _client.PostAsJsonAsync("/api/articles", new { Url = "https://example.com/image-proxy-missing-url" });
+        var article = await saved.Content.ReadFromJsonAsync<ArticleDto>();
+
+        var response = await _client.GetAsync($"/api/articles/{article!.Id}/image");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        _factory.Logs.Entries.Should().Contain(entry =>
+            entry.Category == "ArticleReader.Api.Images"
+            && entry.Level == LogLevel.Warning
+            && entry.Message.Contains("url query parameter is missing", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Image_proxy_logs_the_reason_when_a_redirect_is_rejected()
+    {
+        _factory.ImageHandler.ResponseFactory = _ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Redirect);
+            response.Headers.Location = new Uri("http://1.1.1.1/photo.png");
+            return response;
+        };
+
+        var saved = await _client.PostAsJsonAsync("/api/articles", new { Url = "https://example.com/image-proxy-redirect" });
+        var article = await saved.Content.ReadFromJsonAsync<ArticleDto>();
+
+        var imageUrl = Uri.EscapeDataString("https://1.1.1.1/photo.png");
+        var response = await _client.GetAsync($"/api/articles/{article!.Id}/image?url={imageUrl}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        _factory.Logs.Entries.Should().Contain(entry =>
+            entry.Category == "ArticleReader.Api.Images"
+            && entry.Level == LogLevel.Warning
+            && entry.Message.Contains("redirect hop 1", StringComparison.OrdinalIgnoreCase)
+            && entry.Message.Contains("scheme 'http' is not https", StringComparison.OrdinalIgnoreCase)
+            && entry.Message.Contains("1.1.1.1", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Unavailable_content_is_persisted_with_explanation()
     {
         _factory.Fetcher.Result = new ArticleFetchResult(new Uri("https://example.com/private"), "text/html", "<html><body><p>Brief teaser.</p></body></html>");
@@ -128,6 +199,8 @@ public sealed class ArticleWorkflowTests : IAsyncLifetime
     {
         private readonly string _databasePath = Path.Combine(Path.GetTempPath(), $"article-reader-{Guid.NewGuid():N}.db");
         public TestArticleFetcher Fetcher { get; } = new();
+        public TestImageHandler ImageHandler { get; } = new();
+        public TestLoggerProvider Logs { get; } = new();
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -138,9 +211,13 @@ public sealed class ArticleWorkflowTests : IAsyncLifetime
                 services.AddLogging(logging =>
                 {
                     logging.ClearProviders();
+                    logging.AddProvider(Logs);
+                    logging.SetMinimumLevel(LogLevel.Warning);
                 });
                 services.RemoveAll<IArticleFetcher>();
                 services.AddSingleton<IArticleFetcher>(Fetcher);
+                services.AddHttpClient("article-fetcher")
+                    .ConfigurePrimaryHttpMessageHandler(() => ImageHandler);
             });
         }
 
@@ -158,5 +235,43 @@ public sealed class ArticleWorkflowTests : IAsyncLifetime
             "<html><head><title>Integration article</title></head><body><article><h1>Integration article</h1><p>This is a sufficiently detailed and publicly readable article body used for integration testing without contacting any external website. It has enough useful words to pass the article quality threshold and validate our complete HTTP workflow.</p><p>The local fixture gives repeatable extraction behavior while the test uses an isolated SQLite database.</p></article></body></html>");
 
         public Task<ArticleFetchResult> FetchAsync(Uri uri, CancellationToken cancellationToken) => Task.FromResult(Result with { FinalUri = uri });
+    }
+
+    private sealed class TestImageHandler : HttpMessageHandler
+    {
+        public Func<HttpRequestMessage, HttpResponseMessage>? ResponseFactory { get; set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (ResponseFactory is not null)
+                return Task.FromResult(ResponseFactory(request));
+
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([0x89, 0x50, 0x4E, 0x47])
+            };
+            response.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            return Task.FromResult(response);
+        }
+    }
+
+    private sealed class TestLoggerProvider : ILoggerProvider
+    {
+        private readonly ConcurrentQueue<LogRecord> _entries = new();
+        public IReadOnlyList<LogRecord> Entries => _entries.ToArray();
+        public ILogger CreateLogger(string categoryName) => new TestLogger(categoryName, _entries);
+        public void Dispose() { }
+    }
+
+    private sealed record LogRecord(string Category, LogLevel Level, string Message);
+
+    private sealed class TestLogger(string categoryName, ConcurrentQueue<LogRecord> entries) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            entries.Enqueue(new LogRecord(categoryName, logLevel, formatter(state, exception)));
     }
 }
