@@ -44,7 +44,7 @@ public sealed class SafeHttpArticleFetcher(
                 }
 
                 if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
-                    || (int)response.StatusCode is 402 or 451)
+                    || (int)response.StatusCode is 402 or 406 or 451)
                 {
                     logger.LogWarning("Article source denied access with HTTP {StatusCode} for {SourceDomain} after {ElapsedMilliseconds} ms", (int)response.StatusCode, currentUri.Host, stopwatch.ElapsedMilliseconds);
                     throw new ArticleUnavailableException($"The site declined access (HTTP {(int)response.StatusCode}). ArticleReader does not bypass access controls.", isAccessDenied: true);
