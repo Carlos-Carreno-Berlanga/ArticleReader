@@ -10,7 +10,7 @@ internal static class ImageMetadataExtractor
     {
         var document = new HtmlParser().ParseDocument(html);
         var candidates = new Dictionary<string, Candidate>(StringComparer.OrdinalIgnoreCase);
-        void Add(string? value, string? alt, int? width, int? height, bool semantic)
+        void Add(string? value, string? alt, int? width, int? height, bool semantic, bool lead = false)
         {
             var safe = ArticleMarkupSanitizer.ResolveSafeUrl(value, sourceUri);
             if (safe is null) return;
@@ -20,6 +20,7 @@ internal static class ImageMetadataExtractor
                 + Math.Min(25, area <= 0 ? 0 : Math.Log10(area / 40_000d + 1) * 13)
                 + (!string.IsNullOrWhiteSpace(alt) ? 10 : 0)
                 + (semantic ? 12 : 0)
+                + (lead ? 30 : 0)
                 + (width is > 0 && height is > 0 && (double)width / height is >= 1.2 and <= 2.2 ? 8 : 0);
             var candidate = new Candidate(safe, Math.Round(Math.Min(100, score), 1), width, height);
             if (!candidates.TryGetValue(safe, out var existing) || candidate.Score > existing.Score)
@@ -30,7 +31,9 @@ internal static class ImageMetadataExtractor
         {
             var source = image.GetAttribute("src") ?? image.GetAttribute("data-src") ?? image.GetAttribute("data-lazy-src");
             Add(source, image.GetAttribute("alt"), ParseDimension(image.GetAttribute("width")),
-                ParseDimension(image.GetAttribute("height")), image.Closest("article, main, [itemprop='articleBody']") is not null);
+                ParseDimension(image.GetAttribute("height")),
+                image.Closest("article, main, [itemprop='articleBody']") is not null,
+                image.Closest("header figure") is not null);
         }
 
         var metaImage = document.QuerySelector("meta[property='og:image'],meta[name='twitter:image']");

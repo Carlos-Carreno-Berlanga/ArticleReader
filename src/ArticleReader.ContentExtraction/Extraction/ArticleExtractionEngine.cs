@@ -246,10 +246,12 @@ public sealed class ArticleExtractionEngine(
                     continue;
                 }
 
+                var images = ImageMetadataExtractor.Extract(page.Body, page.FinalUri, candidate.FeaturedImageUrl);
                 return candidate with
                 {
                     Warnings = warnings.Concat(candidate.Warnings).Distinct().ToArray(),
-                    Images = ImageMetadataExtractor.Extract(page.Body, page.FinalUri, candidate.FeaturedImageUrl)
+                    FeaturedImageUrl = candidate.FeaturedImageUrl ?? images.FirstOrDefault(image => image.IsHeroImage)?.Url,
+                    Images = images
                 };
             }
 
